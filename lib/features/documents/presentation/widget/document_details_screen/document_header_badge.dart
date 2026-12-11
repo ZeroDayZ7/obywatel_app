@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:obywatel_plus/app/theme/theme_extensions.dart';
 import 'package:obywatel_plus/features/documents/domain/models/document_model.dart';
 
 class DocumentHeaderBadge extends StatelessWidget {
@@ -7,25 +8,54 @@ class DocumentHeaderBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = context.theme;
+    final colorScheme = context.colorScheme;
+    final statusColors = context.statusColors;
+
+    final badgeColor = switch (doc.normalizedStatus) {
+      'ACTIVE' => colorScheme.primary,
+      'PENDING' => statusColors.warning,
+      'EXPIRED' || 'REVOKED' => colorScheme.error,
+      _ => colorScheme.onSurfaceVariant,
+    };
+
+    final badgeText = switch (doc.normalizedStatus) {
+      'ACTIVE' => doc.statusLabel,
+      'PENDING' => doc.statusLabel,
+      'EXPIRED' => doc.statusLabel,
+      'REVOKED' => doc.statusLabel,
+      _ => 'STATUS',
+    };
+
+    final badgeIcon = switch (doc.normalizedStatus) {
+      'ACTIVE' => Icons.verified_user,
+      'PENDING' => Icons.pending_actions,
+      'EXPIRED' || 'REVOKED' => Icons.gpp_maybe,
+      _ => Icons.info_outline,
+    };
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            color: doc.themeColor.withAlpha(51),
+            color: badgeColor.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: doc.themeColor.withAlpha(128)),
+            border: Border.all(color: badgeColor.withValues(alpha: 0.4)),
           ),
           child: Row(
             children: [
-              Icon(Icons.verified_user, size: 16, color: doc.themeColor),
+              Icon(
+                badgeIcon,
+                size: 16,
+                color: badgeColor,
+              ),
               const SizedBox(width: 6),
-              const Text(
-                'DOKUMENT WAŻNY',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
+              Text(
+                badgeText,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: badgeColor,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 1,
                 ),
@@ -33,7 +63,7 @@ class DocumentHeaderBadge extends StatelessWidget {
             ],
           ),
         ),
-        const Icon(Icons.more_vert, color: Colors.grey),
+        Icon(Icons.more_vert, color: colorScheme.onSurfaceVariant),
       ],
     );
   }

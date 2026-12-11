@@ -42,7 +42,7 @@ final class PinVerificationNotifierProvider
 }
 
 String _$pinVerificationNotifierHash() =>
-    r'6a5efd3f08418756aae22df68161f9a1b7a56b48';
+    r'20483b038d650f058521cd34c6b077282073eff8';
 
 abstract class _$PinVerificationNotifier
     extends $Notifier<PinVerificationState> {

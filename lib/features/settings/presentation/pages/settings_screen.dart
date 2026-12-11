@@ -6,6 +6,7 @@ import 'package:obywatel_plus/core/design/models/action_item.dart';
 import 'package:obywatel_plus/core/design/tokens/container_size.dart';
 import 'package:obywatel_plus/core/design/widgets/action_group.dart';
 import 'package:obywatel_plus/core/design/widgets/action_tile.dart';
+import 'package:obywatel_plus/core/design/widgets/main/app_bar.dart';
 import 'package:obywatel_plus/core/design/widgets/main/app_scaffold.dart';
 import 'package:obywatel_plus/features/settings/presentation/config/settings_config.dart';
 import 'package:obywatel_plus/features/settings/presentation/sheets/language_selector_sheet.dart';
@@ -18,34 +19,34 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sections = SettingsConfig.getSections(
       context,
+      ref,
       onLanguageTap: () => _showLanguageSelectorSheet(context),
       onThemeTap: () => _showThemeSelectorSheet(context),
-      biometryValue: true,
-      onBiometryToggle: (val) {},
     );
 
     return AppScaffold(
       size: ContainerSize.medium,
-      title: Text(LocaleKeys.settings_title.tr()),
+      appBar: AppAppBar(
+        title: LocaleKeys.settings_title.tr(),
+        showBackButton: true,
+      ),
       child: ListView.builder(
         itemCount: sections.length,
-        itemBuilder: (context, index) {
-          final section = sections[index];
-          final items = section['items'] as List<ActionItem>;
-
+        itemBuilder: (context, sectionIndex) {
+          final section = sections[sectionIndex];
           return ActionGroup(
-            title: section['title'] as String,
-            children: items
+            title: section.title,
+            children: section.items
                 .map(
                   (item) => ActionTile(
                     icon: item.icon,
                     title: item.title,
                     subtitle: item.subtitle,
                     isDanger: item.isDanger,
-                    showArrow: item.type == ActionType.navigation,
-                    onToggle: item.type == ActionType.toggle
-                        ? item.onToggle
-                        : null,
+                    showArrow: item.type == ActionType.navigation ||
+                        item.type == ActionType.sheet ||
+                        item.type == ActionType.selection,
+                    onToggle: item.type == ActionType.toggle ? item.onToggle : null,
                     value: item.initialValue,
                     onTap: item.onTap,
                     isEnabled: item.isEnabled,

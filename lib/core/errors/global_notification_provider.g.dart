@@ -42,7 +42,7 @@ final class GlobalNotificationProvider
 }
 
 String _$globalNotificationHash() =>
-    r'b20481d086ad784c85f5f99941c2452e94fdec80';
+    r'03f7d66b9bfd10b67c834a80cfcd5be79ab94509';
 
 abstract class _$GlobalNotification extends $Notifier<List<AppNotification>> {
   List<AppNotification> build();

@@ -1,7 +1,9 @@
+// lib\app\bootstrap\logic\tasks.dart
 import 'package:flutter/foundation.dart';
 import 'package:obywatel_plus/app/bootstrap/app_init_status.dart';
 import 'package:obywatel_plus/app/bootstrap/logic/startup_task.dart';
 import 'package:obywatel_plus/app/bootstrap/logic/version/version_models.dart';
+import 'package:obywatel_plus/app/bootstrap/migration_service.dart';
 import 'package:obywatel_plus/core/database/database.dart';
 import 'package:obywatel_plus/core/security/device_integrity/device_integrity_facade.dart';
 import 'package:obywatel_plus/core/security/security/security_service_provider.dart';
@@ -22,23 +24,34 @@ class StorageInitTask implements StartupTask {
   @override
   String get name => 'Storage & Database';
 
+
   @override
   Future<AppInitStatus?> initialize() async {
-    if (kDebugMode) {
-      // await Future.wait([
-      //   storage.clearAll(),
-      //   prefs.clearAll(),
-      //   database.clearDatabase(),
-      // ]);
 
-      // await storage.clearAll();
-      // await Future.delayed(const Duration(seconds: 2));
-      // await storage.debugPrintAll();
+    const bool shouldResetForTesting = kDebugMode && true;
 
-      await storage.debugPrintAll();
-      await prefs.debugPrintAll();
+    if (shouldResetForTesting) {
+      // debugPrint('[StorageInitTask] 🧹 Rozpoczęcie czyszczenia stanu aplikacji do zera...');
+
+      try {
+        // await storage.clearAll();
+        // await prefs.clearAll();
+
+        // await database.clearSignalStore();
+        // await database.clearDatabase();
+
+        // await database.close();
+        
+        // debugPrint('[StorageInitTask] ✅ Aplikacja wyczyszczona pomyślnie. Stan początkowy gotowy.');
+      } catch (e, st) {
+        debugPrint('[StorageInitTask] ❌ Błąd podczas czyszczenia storage/bazy: $e\n$st');
+      }
+
+      // if (kDebugMode) {
+      //   await storage.debugPrintAll();
+      //   await prefs.debugPrintAll();
+      // }
     }
-
     return null;
   }
 }
@@ -93,6 +106,21 @@ class VersionCheckTask implements StartupTask {
     if (version.forceUpdate) {
       return const AppInitStatus.forceUpdate();
     }
+    return null;
+  }
+}
+
+class MigrationTask implements StartupTask {
+  final MigrationService migrationService;
+
+  MigrationTask(this.migrationService);
+
+  @override
+  String get name => 'Data Migration';
+
+  @override
+  Future<AppInitStatus?> initialize() async {
+    await migrationService.performMigrations();
     return null;
   }
 }

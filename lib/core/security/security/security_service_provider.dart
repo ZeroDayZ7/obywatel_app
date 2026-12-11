@@ -1,3 +1,4 @@
+// lib\core\security\security\security_service_provider.dart
 import 'package:local_auth/local_auth.dart';
 import 'package:obywatel_plus/core/logger/app_logger.dart';
 import 'package:obywatel_plus/core/logger/logger_provider.dart';
@@ -7,6 +8,7 @@ import 'package:obywatel_plus/core/security/pin/pin_service.dart';
 import 'package:obywatel_plus/core/security/security/security_state.dart';
 import 'package:obywatel_plus/core/storage/secure_storage_provider.dart';
 import 'package:obywatel_plus/core/storage/storage_keys.dart';
+import 'package:obywatel_plus/features/auth/application/auth/auth_controller.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:secure_application/secure_application_controller.dart';
 
@@ -17,6 +19,7 @@ abstract interface class ISecurityService {
   Future<void> lockApp();
   Future<void> unlockApp();
   Future<void> unlockManually();
+  Future<void> markSecurityAsInitialized();
 }
 
 @Riverpod(keepAlive: true)
@@ -46,18 +49,31 @@ class SecurityService extends _$SecurityService implements ISecurityService {
   }
 
   Future<void> _checkIntegrityOnResume() async {
-    final isAllowed = await ref.read(deviceIntegrityFacadeProvider).isDeviceAllowed();
+    final isAllowed = await ref
+        .read(deviceIntegrityFacadeProvider)
+        .isDeviceAllowed();
 
     if (!isAllowed) {
-      _logger.e('🛑 Security violation detected on resume!', module: 'Security');
-
-      // Natychmiastowa reakcja: blokujemy stan aplikacji
-      state = state.copyWith(
-        hasLocalLock: true,
-        initialized: false, // Oznaczenie jako nieukonczone wymusi re-inicjalizację lub blokadę UI
+      _logger.e(
+        '🛑 Security violation detected on resume! Executing force security wipe.',
+        module: 'Security',
       );
 
-      // ref.read(authControllerProvider.notifier).logout();
+      // 1. Natychmiastowe zablokowanie UI (ekran zostaje zakryty/zablokowany)
+      state = state.copyWith(hasLocalLock: true, initialized: false);
+
+      // 2. Czyszczenie pod spodem
+      try {
+        await ref.read(authControllerProvider.notifier).forceSecurityWipe();
+      } catch (e, stack) {
+        _logger.e(
+          'Błąd krytyczny podczas forceSecurityWipe na resume',
+          error: e,
+          stackTrace: stack,
+          module: 'Security',
+        );
+        ref.read(authControllerProvider.notifier).setUnauthenticated();
+      }
     }
   }
 
@@ -84,7 +100,12 @@ class SecurityService extends _$SecurityService implements ISecurityService {
     // Podwójne sprawdzenie, czy stan nie jest już gotowy
     if (state.initialized) return;
 
-    final [bool isPinConfigured, bool setupCompleted, bool isLocalLockEnabled, bool isBiometricEnabled] = await Future.wait([
+    final [
+      bool isPinConfigured,
+      bool setupCompleted,
+      bool isLocalLockEnabled,
+      bool isBiometricEnabled,
+    ] = await Future.wait([
       _pinService.hasPin(),
       _secureStorage.readBool(key: StorageKeys.setupCompleted),
       _secureStorage.readBool(key: StorageKeys.localLockEnabled),
@@ -113,6 +134,26 @@ class SecurityService extends _$SecurityService implements ISecurityService {
     _logger.i('🔐 Security Init: Done');
   }
 
+  /// Oznacza stan bezpieczeństwa jako w pełni zainicjalizowany i gotowy po pomyślnej weryfikacji
+  @override
+  Future<void> markSecurityAsInitialized() async {
+    final isPinConfigured = await _pinService.hasPin();
+    final isBiometricEnabled = await _secureStorage.readBool(
+      key: StorageKeys.isBiometricConfigured,
+    );
+
+    state = state.copyWith(
+      initialized: true,
+      isSetupCompleted: true,
+      isPinConfigured: isPinConfigured,
+      isBiometricEnabled: isBiometricEnabled,
+      hasLocalLock: false,
+    );
+
+    _logger.i('✅ Security state marked as initialized and unlocked');
+    debugSecurityState();
+  }
+
   Future<void> setPin(List<int> pinCodes) async {
     await _pinService.setPin(pinCodes);
     state = state.copyWith(isPinConfigured: true);
@@ -122,12 +163,29 @@ class SecurityService extends _$SecurityService implements ISecurityService {
   }
 
   Future<void> completeSetup({bool enableBiometric = false}) async {
-    await _secureStorage.writeBool(key: StorageKeys.setupCompleted, value: true);
-    await _secureStorage.writeBool(key: StorageKeys.localLockEnabled, value: true);
-    await _secureStorage.writeBool(key: StorageKeys.isPinConfigured, value: true);
-    await _secureStorage.writeBool(key: StorageKeys.isBiometricConfigured, value: enableBiometric);
+    await _secureStorage.writeBool(
+      key: StorageKeys.setupCompleted,
+      value: true,
+    );
+    await _secureStorage.writeBool(
+      key: StorageKeys.localLockEnabled,
+      value: true,
+    );
+    await _secureStorage.writeBool(
+      key: StorageKeys.isPinConfigured,
+      value: true,
+    );
+    await _secureStorage.writeBool(
+      key: StorageKeys.isBiometricConfigured,
+      value: enableBiometric,
+    );
 
-    state = state.copyWith(hasLocalLock: false, isPinConfigured: true, isBiometricEnabled: enableBiometric, isSetupCompleted: true);
+    state = state.copyWith(
+      hasLocalLock: false,
+      isPinConfigured: true,
+      isBiometricEnabled: enableBiometric,
+      isSetupCompleted: true,
+    );
 
     _logger.i('✅ Security Setup Completed');
     debugSecurityState();
@@ -142,12 +200,75 @@ class SecurityService extends _$SecurityService implements ISecurityService {
     }
   }
 
-  Future<void> toggleBiometrics(bool enabled) async {
+  Future<bool> toggleBiometrics(bool enabled) async {
     try {
-      state = state.copyWith(isBiometricEnabled: enabled);
-      _logger.i('Biometrics toggled: $enabled');
+      if (enabled) {
+        // 1. Sprawdzenie dostępności sprzętowej
+        final canCheck = await _localAuth.canCheckBiometrics;
+        final isSupported = await _localAuth.isDeviceSupported();
+        final availableBiometrics = await _localAuth.getAvailableBiometrics();
+
+        if (!canCheck || !isSupported || availableBiometrics.isEmpty) {
+          _logger.w(
+            'Biometrics requested but hardware not available',
+            module: 'Security',
+          );
+          return false;
+        }
+
+        // 2. Weryfikacja biometryczna bezpośrednio z parametrami API local_auth
+        final authenticated = await _localAuth.authenticate(
+          localizedReason:
+              'Weryfikacja biometryczna wymagana do włączenia funkcji',
+          biometricOnly: true,
+          persistAcrossBackgrounding: true,
+        );
+
+        if (!authenticated) {
+          _logger.w(
+            'Biometric authentication failed during setup',
+            module: 'Security',
+          );
+          return false;
+        }
+
+        // 3. Zapis stanu po pomyślnej weryfikacji
+        await _secureStorage.writeBool(
+          key: StorageKeys.isBiometricConfigured,
+          value: true,
+        );
+
+        state = state.copyWith(
+          isBiometricEnabled: true,
+          canUseBiometrics: true,
+        );
+        _logger.i(
+          '✅ Biometrics enabled and saved to SecureStorage',
+          module: 'Security',
+        );
+        return true;
+      } else {
+        // 4. Wyłączenie biometrii i wyczyszczenie z SecureStorage
+        await _secureStorage.delete(key: StorageKeys.isBiometricConfigured);
+
+        state = state.copyWith(
+          isBiometricEnabled: false,
+          canUseBiometrics: false,
+        );
+        _logger.i(
+          '🚫 Biometrics disabled and cleared from SecureStorage',
+          module: 'Security',
+        );
+        return true;
+      }
     } catch (e, s) {
-      _logger.e('Failed to toggle biometrics', error: e, stackTrace: s);
+      _logger.e(
+        'Failed to toggle biometrics',
+        error: e,
+        stackTrace: s,
+        module: 'Security',
+      );
+      return false;
     }
   }
 
@@ -174,7 +295,12 @@ class SecurityService extends _$SecurityService implements ISecurityService {
       _logger.e('Failed to check PIN status', error: e);
     }
 
-    state = state.copyWith(hasLocalLock: false, initialized: true, isPinConfigured: isPinConfigured, isSetupCompleted: isPinConfigured);
+    state = state.copyWith(
+      hasLocalLock: false,
+      initialized: true,
+      isPinConfigured: isPinConfigured,
+      isSetupCompleted: isPinConfigured,
+    );
     _logger.i('🔐 Security: Manual unlock. PIN configured: $isPinConfigured');
   }
 
@@ -186,6 +312,32 @@ class SecurityService extends _$SecurityService implements ISecurityService {
     await _checkIntegrityOnResume();
 
     _disablePrivacyShield();
+  }
+
+  /// Finalizuje konfigurację dla sesji tymczasowej (bez rejestracji urządzenia i bez PIN-u)
+  Future<void> completeTemporarySetup() async {
+    await _secureStorage.writeBool(
+      key: StorageKeys.setupCompleted,
+      value: true,
+    );
+    await _secureStorage.writeBool(
+      key: StorageKeys.localLockEnabled,
+      value: false,
+    );
+    await _secureStorage.writeBool(
+      key: StorageKeys.isPinConfigured,
+      value: false,
+    );
+
+    state = state.copyWith(
+      hasLocalLock: false,
+      isPinConfigured: false,
+      isBiometricEnabled: false,
+      isSetupCompleted: true,
+    );
+
+    _logger.i('✅ Temporary Security Setup Completed (No PIN)');
+    debugSecurityState();
   }
 
   void onAppHidden() {

@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:obywatel_plus/features/auth/application/auth/auth_controller.dart';
 import 'package:obywatel_plus/features/home/config/drawer_items.dart';
 import 'package:obywatel_plus/features/home/presentation/widgets/drawer/drawer_header.dart';
 import 'package:obywatel_plus/features/home/presentation/widgets/drawer/drawer_tile.dart';
-import 'package:obywatel_plus/features/home/presentation/widgets/drawer/logout_confirm_dialog.dart';
 import 'package:obywatel_plus/features/home/presentation/widgets/drawer/logout_tile.dart';
+
 class MainDrawer extends ConsumerWidget {
   const MainDrawer({super.key});
 
@@ -23,23 +22,12 @@ class MainDrawer extends ConsumerWidget {
               children: [
                 ...items.map((item) => DrawerTile(item: item)),
                 const Divider(),
-                LogoutTile(onLogout: () => _showLogoutDialog(context, ref)),
+                const LogoutTile(),
               ],
             ),
           ),
         ],
       ),
     );
-  }
-
-  Future<void> _showLogoutDialog(BuildContext context, WidgetRef ref) async {
-    final shouldLogout = await showDialog<bool>(
-      context: context,
-      builder: (context) => const LogoutConfirmDialog(),
-    );
-
-    if (shouldLogout == true) {
-      await ref.read(authControllerProvider.notifier).logout();
-    }
   }
 }

@@ -1,5 +1,6 @@
 // lib/app/router/app_routes.dart
-class AppRoutes {
+
+abstract final class AppRoutes {
   static const splash = '/splash';
   static const initial = '/initial';
   static const pin = '/pin';
@@ -7,9 +8,27 @@ class AppRoutes {
   static const resetPassword = '/reset-password';
   static const twoFaVerify = '/2fa';
   static const home = '/home';
+  static const quickAccess = home;
+  static const services = '/services';
   static const error = '/error';
   static const test = '/test';
   static const update = '/update';
+  static const eVoting = '/evoting';
+  static const eVotingDetail = 'detail/:id';
+  static const eVotingVote = 'vote/:id';
+  static const eVotingCitizen = 'citizen/:citizenId';
+  static const eVotingDelegations = 'delegations';
+  static const eVotingMyVotes = 'my-votes';
+  static const eVotingExchange = 'exchange';
+  static const eVotingExchangeDetail = 'exchange/:id';
+
+  static String eVotingDetailPath(String id) => '$eVoting/detail/$id';
+  static String eVotingVotePath(String id) => '$eVoting/vote/$id';
+  static String eVotingCitizenPath(String citizenId) => '$eVoting/citizen/$citizenId';
+  static String eVotingDelegationsPath() => '$eVoting/delegations';
+  static String eVotingMyVotesPath() => '$eVoting/my-votes';
+  static String eVotingExchangePath() => '$eVoting/exchange';
+  static String eVotingExchangeDetailPath(String id) => '$eVoting/exchange/$id';
 
   static const setPin = 'set_pin';
   static const patternLock = 'pattern_lock';
@@ -18,6 +37,12 @@ class AppRoutes {
 
   static const profile = '/profile';
   static const documents = '/documents';
+  static const documentDetail =
+      'detail/:id'; // Stała do konfiguracji w GoRouter
+
+  /// Helper do generowania pełnego URLa dla konkretnego dokumentu
+  static String documentDetailPath(String id) => '$documents/detail/$id';
+
   static const idCard = 'id_card';
   static const notifications = '/notifications';
   static const notificationsTrash = 'trash';
@@ -27,6 +52,7 @@ class AppRoutes {
   static const settingsNotifications = 'notifications';
   static const settingsActiveSession = 'active-session';
   static const settingsChangePin = 'change-pin';
+  static const settingsChangePassword = 'change-password';
 
   static const chatTitles = ['Messages', 'Groups', 'Settings'];
   static const chats = '/chats';
@@ -40,6 +66,7 @@ class AppRoutes {
   static const contactsSettings = '/contacts/settings';
 
   static const explore = '/explore';
+  static const communication = '/communication';
   static const payments = '/payments';
   static const store = '/store';
 

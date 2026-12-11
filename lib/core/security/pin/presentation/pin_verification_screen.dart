@@ -11,6 +11,7 @@ import 'package:obywatel_plus/core/security/pin/pin_verification_notifier.dart';
 import 'package:obywatel_plus/core/security/pin/pin_verification_state.dart';
 import 'package:obywatel_plus/core/security/pin/presentation/widget/lockout_overlay.dart';
 import 'package:obywatel_plus/core/security/pin/presentation/widget/pin_input_view.dart';
+import 'package:obywatel_plus/core/security/security/security_service_provider.dart';
 import 'package:pin_code_fields/pin_code_fields.dart';
 
 class PinVerificationScreen extends ConsumerStatefulWidget {
@@ -21,7 +22,7 @@ class PinVerificationScreen extends ConsumerStatefulWidget {
 }
 
 class _PinScreenState extends ConsumerState<PinVerificationScreen> {
-  late StreamController<ErrorAnimationType> _errorController;
+  late final StreamController<ErrorAnimationType> _errorController;
   int _resetToken = 0;
 
   @override
@@ -29,23 +30,10 @@ class _PinScreenState extends ConsumerState<PinVerificationScreen> {
     super.initState();
     _errorController = StreamController<ErrorAnimationType>.broadcast();
 
-    ref.listenManual(pinVerificationProvider, (prev, next) {
-      next.maybeWhen(
-        error: () {
-          HapticFeedback.vibrate();
-          _errorController.add(ErrorAnimationType.shake);
-          setState(() => _resetToken++);
-        },
-        orElse: () {},
-      );
-
-      final wasLocked =
-          prev?.maybeWhen(locked: (_) => true, orElse: () => false) ?? false;
-      final isIdle = next.maybeWhen(idle: () => true, orElse: () => false);
-
-      if (wasLocked && isIdle) {
-        setState(() => _resetToken++);
-      }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref
+          .read(pinVerificationProvider.notifier)
+          .triggerBiometricAuth(isAutoPrompt: true);
     });
   }
 
@@ -55,35 +43,62 @@ class _PinScreenState extends ConsumerState<PinVerificationScreen> {
     super.dispose();
   }
 
+  void _listenToStateChanges(BuildContext context) {
+    ref.listen<PinVerificationState>(pinVerificationProvider, (prev, next) {
+      final isError = next.maybeMap(error: (_) => true, orElse: () => false);
+
+      if (isError) {
+        HapticFeedback.vibrate();
+        _errorController.add(ErrorAnimationType.shake);
+        setState(() => _resetToken++);
+      }
+
+      final wasLocked =
+          prev?.maybeMap(locked: (_) => true, orElse: () => false) ?? false;
+
+      final isIdle = next.maybeMap(idle: (_) => true, orElse: () => false);
+
+      if (wasLocked && isIdle) {
+        setState(() => _resetToken++);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final limiterAsync = ref.watch(pinAttemptLimiterProvider);
+    _listenToStateChanges(context);
 
-    final isLockedUI = ref.watch(
-      pinVerificationProvider.select(
-        (s) => s.maybeWhen(locked: (_) => true, orElse: () => false),
-      ),
+    final limiterAsync = ref.watch(pinAttemptLimiterProvider);
+    final securityState = ref.watch(securityServiceProvider);
+    final verificationState = ref.watch(pinVerificationProvider);
+
+    final isLockedUI = verificationState.maybeMap(
+      locked: (_) => true,
+      orElse: () => false,
     );
+
+    final isLoading = verificationState.maybeMap(
+      loading: (_) => true,
+      orElse: () => false,
+    );
+
+    final isError = verificationState.maybeMap(
+      error: (_) => true,
+      orElse: () => false,
+    );
+
+    final canShowBiometricButton =
+        securityState.isBiometricEnabled && securityState.canUseBiometrics;
 
     return Scaffold(
       body: limiterAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(
-          child: Text('Error: $err'),
-        ),
+        error: (err, _) => Center(child: Text('Error: $err')),
         data: (limiter) {
           final isLocked = isLockedUI || limiter.isLocked;
-          final verificationState = ref.watch(pinVerificationProvider);
-
-          final isLoading = verificationState.maybeWhen(
-            loading: () => true,
-            orElse: () => false,
-          );
-
-          final isError = verificationState.maybeWhen(
-            error: () => true,
-            orElse: () => false,
-          );
+          final remainingAttempts = ref
+              .read(pinAttemptLimiterProvider.notifier)
+              .remainingAttempts;
 
           return Stack(
             children: [
@@ -94,31 +109,50 @@ class _PinScreenState extends ConsumerState<PinVerificationScreen> {
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(horizontal: 40),
                     child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         PinInputView(
                           isEnabled: !isLoading && !isLocked,
                           isError: isError,
                           resetToken: _resetToken,
                           errorController: _errorController,
+                          remainingAttempts: limiter.attempts > 0
+                              ? remainingAttempts
+                              : null,
                           onCompleted: (pin) {
-                            final codes = pin
-                                .split('')
-                                .map(int.parse)
-                                .toList();
-
+                            final codes = pin.split('').map(int.parse).toList();
                             ref
                                 .read(pinVerificationProvider.notifier)
                                 .verifyPin(codes);
                           },
                         ),
-
-                        if (isLoading) AppLoader(),
+                        if (isLoading) const AppLoader(),
+                        if (canShowBiometricButton && !isLocked) ...[
+                          const SizedBox(height: 32),
+                          IconButton(
+                            onPressed: isLoading
+                                ? null
+                                : () => ref
+                                      .read(pinVerificationProvider.notifier)
+                                      .triggerBiometricAuth(
+                                        isAutoPrompt: false,
+                                      ),
+                            iconSize: 48,
+                            style: IconButton.styleFrom(
+                              foregroundColor: Theme.of(
+                                context,
+                              ).colorScheme.primary,
+                              padding: const EdgeInsets.all(12),
+                            ),
+                            icon: const Icon(Icons.fingerprint_rounded),
+                            tooltip: 'Odblokuj biometrią',
+                          ),
+                        ],
                       ],
                     ),
                   ),
                 ),
               ),
-
               if (isLocked) const LockoutOverlay(),
             ],
           );

@@ -27,6 +27,10 @@ AuthResponse _$AuthResponseFromJson(
           return _FullSuccess.fromJson(
             json
           );
+                case 'temporarySuccess':
+          return _TemporarySuccess.fromJson(
+            json
+          );
         
           default:
             throw CheckedFromJsonException(
@@ -85,13 +89,14 @@ extension AuthResponsePatterns on AuthResponse {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( _TwoFaRequired value)?  twoFaRequired,TResult Function( _PreTrust value)?  preTrust,TResult Function( _FullSuccess value)?  fullSuccess,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( _TwoFaRequired value)?  twoFaRequired,TResult Function( _PreTrust value)?  preTrust,TResult Function( _FullSuccess value)?  fullSuccess,TResult Function( _TemporarySuccess value)?  temporarySuccess,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case _TwoFaRequired() when twoFaRequired != null:
 return twoFaRequired(_that);case _PreTrust() when preTrust != null:
 return preTrust(_that);case _FullSuccess() when fullSuccess != null:
-return fullSuccess(_that);case _:
+return fullSuccess(_that);case _TemporarySuccess() when temporarySuccess != null:
+return temporarySuccess(_that);case _:
   return orElse();
 
 }
@@ -109,13 +114,14 @@ return fullSuccess(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( _TwoFaRequired value)  twoFaRequired,required TResult Function( _PreTrust value)  preTrust,required TResult Function( _FullSuccess value)  fullSuccess,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( _TwoFaRequired value)  twoFaRequired,required TResult Function( _PreTrust value)  preTrust,required TResult Function( _FullSuccess value)  fullSuccess,required TResult Function( _TemporarySuccess value)  temporarySuccess,}){
 final _that = this;
 switch (_that) {
 case _TwoFaRequired():
 return twoFaRequired(_that);case _PreTrust():
 return preTrust(_that);case _FullSuccess():
-return fullSuccess(_that);}
+return fullSuccess(_that);case _TemporarySuccess():
+return temporarySuccess(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -129,13 +135,14 @@ return fullSuccess(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( _TwoFaRequired value)?  twoFaRequired,TResult? Function( _PreTrust value)?  preTrust,TResult? Function( _FullSuccess value)?  fullSuccess,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( _TwoFaRequired value)?  twoFaRequired,TResult? Function( _PreTrust value)?  preTrust,TResult? Function( _FullSuccess value)?  fullSuccess,TResult? Function( _TemporarySuccess value)?  temporarySuccess,}){
 final _that = this;
 switch (_that) {
 case _TwoFaRequired() when twoFaRequired != null:
 return twoFaRequired(_that);case _PreTrust() when preTrust != null:
 return preTrust(_that);case _FullSuccess() when fullSuccess != null:
-return fullSuccess(_that);case _:
+return fullSuccess(_that);case _TemporarySuccess() when temporarySuccess != null:
+return temporarySuccess(_that);case _:
   return null;
 
 }
@@ -152,12 +159,13 @@ return fullSuccess(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String twoFaToken)?  twoFaRequired,TResult Function( String setupToken,  String challenge,  bool isTrusted,  String userId)?  preTrust,TResult Function( String accessToken,  String refreshToken,  UserProfile user,  RbacData rbac)?  fullSuccess,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String twoFaToken)?  twoFaRequired,TResult Function( String setupToken,  String challenge)?  preTrust,TResult Function( String accessToken,  String refreshToken)?  fullSuccess,TResult Function( String accessToken)?  temporarySuccess,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _TwoFaRequired() when twoFaRequired != null:
 return twoFaRequired(_that.twoFaToken);case _PreTrust() when preTrust != null:
-return preTrust(_that.setupToken,_that.challenge,_that.isTrusted,_that.userId);case _FullSuccess() when fullSuccess != null:
-return fullSuccess(_that.accessToken,_that.refreshToken,_that.user,_that.rbac);case _:
+return preTrust(_that.setupToken,_that.challenge);case _FullSuccess() when fullSuccess != null:
+return fullSuccess(_that.accessToken,_that.refreshToken);case _TemporarySuccess() when temporarySuccess != null:
+return temporarySuccess(_that.accessToken);case _:
   return orElse();
 
 }
@@ -175,12 +183,13 @@ return fullSuccess(_that.accessToken,_that.refreshToken,_that.user,_that.rbac);c
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String twoFaToken)  twoFaRequired,required TResult Function( String setupToken,  String challenge,  bool isTrusted,  String userId)  preTrust,required TResult Function( String accessToken,  String refreshToken,  UserProfile user,  RbacData rbac)  fullSuccess,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String twoFaToken)  twoFaRequired,required TResult Function( String setupToken,  String challenge)  preTrust,required TResult Function( String accessToken,  String refreshToken)  fullSuccess,required TResult Function( String accessToken)  temporarySuccess,}) {final _that = this;
 switch (_that) {
 case _TwoFaRequired():
 return twoFaRequired(_that.twoFaToken);case _PreTrust():
-return preTrust(_that.setupToken,_that.challenge,_that.isTrusted,_that.userId);case _FullSuccess():
-return fullSuccess(_that.accessToken,_that.refreshToken,_that.user,_that.rbac);}
+return preTrust(_that.setupToken,_that.challenge);case _FullSuccess():
+return fullSuccess(_that.accessToken,_that.refreshToken);case _TemporarySuccess():
+return temporarySuccess(_that.accessToken);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -194,12 +203,13 @@ return fullSuccess(_that.accessToken,_that.refreshToken,_that.user,_that.rbac);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String twoFaToken)?  twoFaRequired,TResult? Function( String setupToken,  String challenge,  bool isTrusted,  String userId)?  preTrust,TResult? Function( String accessToken,  String refreshToken,  UserProfile user,  RbacData rbac)?  fullSuccess,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String twoFaToken)?  twoFaRequired,TResult? Function( String setupToken,  String challenge)?  preTrust,TResult? Function( String accessToken,  String refreshToken)?  fullSuccess,TResult? Function( String accessToken)?  temporarySuccess,}) {final _that = this;
 switch (_that) {
 case _TwoFaRequired() when twoFaRequired != null:
 return twoFaRequired(_that.twoFaToken);case _PreTrust() when preTrust != null:
-return preTrust(_that.setupToken,_that.challenge,_that.isTrusted,_that.userId);case _FullSuccess() when fullSuccess != null:
-return fullSuccess(_that.accessToken,_that.refreshToken,_that.user,_that.rbac);case _:
+return preTrust(_that.setupToken,_that.challenge);case _FullSuccess() when fullSuccess != null:
+return fullSuccess(_that.accessToken,_that.refreshToken);case _TemporarySuccess() when temporarySuccess != null:
+return temporarySuccess(_that.accessToken);case _:
   return null;
 
 }
@@ -211,10 +221,10 @@ return fullSuccess(_that.accessToken,_that.refreshToken,_that.user,_that.rbac);c
 @JsonSerializable()
 
 class _TwoFaRequired implements AuthResponse {
-  const _TwoFaRequired({required this.twoFaToken, final  String? $type}): $type = $type ?? 'twoFaRequired';
+  const _TwoFaRequired({this.twoFaToken = '', final  String? $type}): $type = $type ?? 'twoFaRequired';
   factory _TwoFaRequired.fromJson(Map<String, dynamic> json) => _$TwoFaRequiredFromJson(json);
 
- final  String twoFaToken;
+@JsonKey() final  String twoFaToken;
 
 @JsonKey(name: 'runtimeType')
 final String $type;
@@ -284,13 +294,11 @@ as String,
 @JsonSerializable()
 
 class _PreTrust implements AuthResponse {
-  const _PreTrust({required this.setupToken, required this.challenge, this.isTrusted = false, required this.userId, final  String? $type}): $type = $type ?? 'preTrust';
+  const _PreTrust({this.setupToken = '', this.challenge = '', final  String? $type}): $type = $type ?? 'preTrust';
   factory _PreTrust.fromJson(Map<String, dynamic> json) => _$PreTrustFromJson(json);
 
- final  String setupToken;
- final  String challenge;
-@JsonKey() final  bool isTrusted;
- final  String userId;
+@JsonKey() final  String setupToken;
+@JsonKey() final  String challenge;
 
 @JsonKey(name: 'runtimeType')
 final String $type;
@@ -309,16 +317,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PreTrust&&(identical(other.setupToken, setupToken) || other.setupToken == setupToken)&&(identical(other.challenge, challenge) || other.challenge == challenge)&&(identical(other.isTrusted, isTrusted) || other.isTrusted == isTrusted)&&(identical(other.userId, userId) || other.userId == userId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PreTrust&&(identical(other.setupToken, setupToken) || other.setupToken == setupToken)&&(identical(other.challenge, challenge) || other.challenge == challenge));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,setupToken,challenge,isTrusted,userId);
+int get hashCode => Object.hash(runtimeType,setupToken,challenge);
 
 @override
 String toString() {
-  return 'AuthResponse.preTrust(setupToken: $setupToken, challenge: $challenge, isTrusted: $isTrusted, userId: $userId)';
+  return 'AuthResponse.preTrust(setupToken: $setupToken, challenge: $challenge)';
 }
 
 
@@ -329,7 +337,7 @@ abstract mixin class _$PreTrustCopyWith<$Res> implements $AuthResponseCopyWith<$
   factory _$PreTrustCopyWith(_PreTrust value, $Res Function(_PreTrust) _then) = __$PreTrustCopyWithImpl;
 @useResult
 $Res call({
- String setupToken, String challenge, bool isTrusted, String userId
+ String setupToken, String challenge
 });
 
 
@@ -346,12 +354,10 @@ class __$PreTrustCopyWithImpl<$Res>
 
 /// Create a copy of AuthResponse
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? setupToken = null,Object? challenge = null,Object? isTrusted = null,Object? userId = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? setupToken = null,Object? challenge = null,}) {
   return _then(_PreTrust(
 setupToken: null == setupToken ? _self.setupToken : setupToken // ignore: cast_nullable_to_non_nullable
 as String,challenge: null == challenge ? _self.challenge : challenge // ignore: cast_nullable_to_non_nullable
-as String,isTrusted: null == isTrusted ? _self.isTrusted : isTrusted // ignore: cast_nullable_to_non_nullable
-as bool,userId: null == userId ? _self.userId : userId // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }
@@ -363,13 +369,11 @@ as String,
 @JsonSerializable()
 
 class _FullSuccess implements AuthResponse {
-  const _FullSuccess({required this.accessToken, required this.refreshToken, required this.user, required this.rbac, final  String? $type}): $type = $type ?? 'fullSuccess';
+  const _FullSuccess({this.accessToken = '', this.refreshToken = '', final  String? $type}): $type = $type ?? 'fullSuccess';
   factory _FullSuccess.fromJson(Map<String, dynamic> json) => _$FullSuccessFromJson(json);
 
- final  String accessToken;
- final  String refreshToken;
- final  UserProfile user;
- final  RbacData rbac;
+@JsonKey() final  String accessToken;
+@JsonKey() final  String refreshToken;
 
 @JsonKey(name: 'runtimeType')
 final String $type;
@@ -388,16 +392,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FullSuccess&&(identical(other.accessToken, accessToken) || other.accessToken == accessToken)&&(identical(other.refreshToken, refreshToken) || other.refreshToken == refreshToken)&&(identical(other.user, user) || other.user == user)&&(identical(other.rbac, rbac) || other.rbac == rbac));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FullSuccess&&(identical(other.accessToken, accessToken) || other.accessToken == accessToken)&&(identical(other.refreshToken, refreshToken) || other.refreshToken == refreshToken));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,accessToken,refreshToken,user,rbac);
+int get hashCode => Object.hash(runtimeType,accessToken,refreshToken);
 
 @override
 String toString() {
-  return 'AuthResponse.fullSuccess(accessToken: $accessToken, refreshToken: $refreshToken, user: $user, rbac: $rbac)';
+  return 'AuthResponse.fullSuccess(accessToken: $accessToken, refreshToken: $refreshToken)';
 }
 
 
@@ -408,11 +412,11 @@ abstract mixin class _$FullSuccessCopyWith<$Res> implements $AuthResponseCopyWit
   factory _$FullSuccessCopyWith(_FullSuccess value, $Res Function(_FullSuccess) _then) = __$FullSuccessCopyWithImpl;
 @useResult
 $Res call({
- String accessToken, String refreshToken, UserProfile user, RbacData rbac
+ String accessToken, String refreshToken
 });
 
 
-$UserProfileCopyWith<$Res> get user;$RbacDataCopyWith<$Res> get rbac;
+
 
 }
 /// @nodoc
@@ -425,35 +429,88 @@ class __$FullSuccessCopyWithImpl<$Res>
 
 /// Create a copy of AuthResponse
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? accessToken = null,Object? refreshToken = null,Object? user = null,Object? rbac = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? accessToken = null,Object? refreshToken = null,}) {
   return _then(_FullSuccess(
 accessToken: null == accessToken ? _self.accessToken : accessToken // ignore: cast_nullable_to_non_nullable
 as String,refreshToken: null == refreshToken ? _self.refreshToken : refreshToken // ignore: cast_nullable_to_non_nullable
-as String,user: null == user ? _self.user : user // ignore: cast_nullable_to_non_nullable
-as UserProfile,rbac: null == rbac ? _self.rbac : rbac // ignore: cast_nullable_to_non_nullable
-as RbacData,
+as String,
   ));
 }
 
+
+}
+
+/// @nodoc
+@JsonSerializable()
+
+class _TemporarySuccess implements AuthResponse {
+  const _TemporarySuccess({this.accessToken = '', final  String? $type}): $type = $type ?? 'temporarySuccess';
+  factory _TemporarySuccess.fromJson(Map<String, dynamic> json) => _$TemporarySuccessFromJson(json);
+
+@JsonKey() final  String accessToken;
+
+@JsonKey(name: 'runtimeType')
+final String $type;
+
+
 /// Create a copy of AuthResponse
 /// with the given fields replaced by the non-null parameter values.
-@override
+@JsonKey(includeFromJson: false, includeToJson: false)
 @pragma('vm:prefer-inline')
-$UserProfileCopyWith<$Res> get user {
-  
-  return $UserProfileCopyWith<$Res>(_self.user, (value) {
-    return _then(_self.copyWith(user: value));
-  });
-}/// Create a copy of AuthResponse
-/// with the given fields replaced by the non-null parameter values.
+_$TemporarySuccessCopyWith<_TemporarySuccess> get copyWith => __$TemporarySuccessCopyWithImpl<_TemporarySuccess>(this, _$identity);
+
 @override
-@pragma('vm:prefer-inline')
-$RbacDataCopyWith<$Res> get rbac {
-  
-  return $RbacDataCopyWith<$Res>(_self.rbac, (value) {
-    return _then(_self.copyWith(rbac: value));
-  });
+Map<String, dynamic> toJson() {
+  return _$TemporarySuccessToJson(this, );
 }
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _TemporarySuccess&&(identical(other.accessToken, accessToken) || other.accessToken == accessToken));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode => Object.hash(runtimeType,accessToken);
+
+@override
+String toString() {
+  return 'AuthResponse.temporarySuccess(accessToken: $accessToken)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$TemporarySuccessCopyWith<$Res> implements $AuthResponseCopyWith<$Res> {
+  factory _$TemporarySuccessCopyWith(_TemporarySuccess value, $Res Function(_TemporarySuccess) _then) = __$TemporarySuccessCopyWithImpl;
+@useResult
+$Res call({
+ String accessToken
+});
+
+
+
+
+}
+/// @nodoc
+class __$TemporarySuccessCopyWithImpl<$Res>
+    implements _$TemporarySuccessCopyWith<$Res> {
+  __$TemporarySuccessCopyWithImpl(this._self, this._then);
+
+  final _TemporarySuccess _self;
+  final $Res Function(_TemporarySuccess) _then;
+
+/// Create a copy of AuthResponse
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? accessToken = null,}) {
+  return _then(_TemporarySuccess(
+accessToken: null == accessToken ? _self.accessToken : accessToken // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
 }
 
 // dart format on

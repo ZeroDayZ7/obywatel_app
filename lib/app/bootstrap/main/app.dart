@@ -13,6 +13,7 @@ import 'package:obywatel_plus/app/theme/theme_notifier.dart';
 import 'package:obywatel_plus/core/errors/global_notification_overlay.dart';
 import 'package:obywatel_plus/core/security/lifecycle/app_lifecycle_observer_provider.dart';
 import 'package:obywatel_plus/core/security/security/security_service_provider.dart';
+import 'package:obywatel_plus/features/auth/application/session/session_observer.dart';
 import 'package:secure_application/secure_application.dart';
 
 class ObywatelPlusApp extends ConsumerWidget {
@@ -20,7 +21,7 @@ class ObywatelPlusApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final themeMode = ref.watch(themeProvider);
+    final themeType = ref.watch(themeProvider);
     final router = ref.watch(appRouterProvider);
     ref.watch(appLifecycleObserverProvider);
 
@@ -38,10 +39,11 @@ class ObywatelPlusApp extends ConsumerWidget {
             title: apiConstants.appName,
             debugShowCheckedModeBanner: false,
 
-            // Konfiguracja motywu
-            theme: AppTheme.buildTheme(Brightness.light),
-            darkTheme: AppTheme.buildTheme(Brightness.dark),
-            themeMode: themeMode,
+            theme: AppTheme.buildTheme(
+              themeType,
+              MediaQuery.maybeOf(context)?.platformBrightness,
+            ),
+
 
             // Konfiguracja języka
             locale: context.locale,
@@ -58,7 +60,15 @@ class ObywatelPlusApp extends ConsumerWidget {
                     opacity: 0.8,
                     lockedBuilder: (context, controller) =>
                         PrivacyOverlay(controller: controller!),
-                    child: child!,
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: (_) {
+                        ref
+                            .read(sessionObserverProvider.notifier)
+                            .onUserInteraction();
+                      },
+                      child: child!,
+                    ),
                   ),
                 ),
               );

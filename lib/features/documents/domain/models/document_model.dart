@@ -1,141 +1,182 @@
-import 'package:flutter/material.dart';
-import 'package:freezed_annotation/freezed_annotation.dart';
-
-part 'document_model.freezed.dart';
-part 'document_model.g.dart';
+import 'package:intl/intl.dart';
 
 enum DocumentCategory {
   identity,
-  work,
-  education,
   transport,
-  permissions, // Dodane, aby obsłużyć prawo jazdy, broń itp.
+  permissions,
+  education,
+  social,
+  other,
 }
 
-@freezed
-sealed class DocumentField with _$DocumentField {
-  const factory DocumentField({
-    required String label,
-    required String value,
-    required String iconName,
-    @Default(false) bool isSensitive,
-  }) = _DocumentField;
+class DocumentField {
+  final String label;
+  final String value;
+  final String iconName;
 
-  const DocumentField._();
-
-  factory DocumentField.fromJson(Map<String, dynamic> json) =>
-      _$DocumentFieldFromJson(json);
-
-  IconData get icon => _getIconData(iconName);
+  const DocumentField({
+    required this.label,
+    required this.value,
+    this.iconName = 'info',
+  });
 }
 
-@freezed
-sealed class DocumentModel with _$DocumentModel {
-  const factory DocumentModel({
-    required String id,
-    required String title,
-    required String iconName,
-    required String colorHex,
-    required DocumentCategory category,
-    required List<DocumentField> fields,
-    String? qrData,
-    String? status,
-    @Default(false) bool isVerified,
-    String? subtitle,
-    String? expiryDate,
-  }) = _DocumentModel;
+class DocumentModel {
+  final String id;
+  final String type;
+  final String status;
+  final Map<String, dynamic> metadata;
+  final List<DocumentField> fields;
+  final String? profileId;
+  final String? issuedAt;
+  final String? expiresAt;
+  final String? qrData;
 
-  const DocumentModel._();
+  const DocumentModel({
+    required this.id,
+    required this.type,
+    required this.status,
+    required this.metadata,
+    required this.fields,
+    this.profileId,
+    this.issuedAt,
+    this.expiresAt,
+    this.qrData,
+  });
 
-  factory DocumentModel.fromJson(Map<String, dynamic> json) =>
-      _$DocumentModelFromJson(json);
+  String get title {
+    final metaTitle = metadata['title']?.toString();
+    if (metaTitle != null && metaTitle.trim().isNotEmpty) return metaTitle;
 
-  Color get themeColor {
-    final hex = colorHex.replaceFirst('#', '');
-    if (hex.length == 6) return Color(int.parse('FF$hex', radix: 16));
-    return Color(int.parse(hex, radix: 16));
+    final normalizedType = type.toUpperCase();
+    switch (normalizedType) {
+      case 'ID_CARD':
+        return 'Dowód osobisty';
+      case 'DRIVERS_LICENSE':
+        return 'Prawo jazdy';
+      case 'PASSPORT':
+        return 'Paszport';
+      case 'LARGE_FAMILY_CARD':
+        return 'Karta Dużej Rodziny';
+      case 'VEHICLE_REGISTRATION':
+        return 'Dowód rejestracyjny';
+      default:
+        return 'Dokument';
+    }
   }
 
-  IconData get icon => _getIconData(iconName);
-}
+  String get subtitle {
+    final issuer = metadata['issuer']?.toString();
+    if (issuer != null && issuer.trim().isNotEmpty) return issuer;
 
-IconData _getIconData(String name) {
-  switch (name) {
-    // Identity & General
-    case 'badge':
-      return Icons.badge;
-    case 'person':
-      return Icons.person;
-    case 'fingerprint':
-      return Icons.fingerprint;
-    case 'public':
-      return Icons.public;
-    case 'male':
-      return Icons.male;
-    case 'female':
-      return Icons.female;
+    final normalizedType = type.toUpperCase();
+    switch (normalizedType) {
+      case 'ID_CARD':
+        return 'Rzeczpospolita Polska';
+      case 'DRIVERS_LICENSE':
+        return 'Uprawnienia do kierowania';
+      case 'PASSPORT':
+        return 'Dokument podróżny';
+      case 'LARGE_FAMILY_CARD':
+        return 'Rodzina 3+';
+      case 'VEHICLE_REGISTRATION':
+        return 'Rejestracja pojazdu';
+      default:
+        return 'Dokument tożsamości';
+    }
+  }
 
-    // Transport
-    case 'directions_car':
-      return Icons.directions_car;
-    case 'directions_bus':
-      return Icons.directions_bus;
-    case 'train':
-      return Icons.train;
-    case 'flight_takeoff':
-      return Icons.flight_takeoff;
-    case 'flight':
-      return Icons.flight;
-    case 'map':
-      return Icons.map;
+  String get documentNumber => metadata['document_number'] as String? ?? '';
 
-    // Education & Work
-    case 'school':
-      return Icons.school;
-    case 'apartment':
-      return Icons.apartment;
-    case 'work':
-      return Icons.work;
+  String get iconName {
+    final normalizedType = type.toUpperCase();
+    switch (normalizedType) {
+      case 'ID_CARD':
+        return 'badge';
+      case 'DRIVERS_LICENSE':
+        return 'directions_car';
+      case 'PASSPORT':
+        return 'travel_explore';
+      case 'LARGE_FAMILY_CARD':
+        return 'family_restroom';
+      case 'VEHICLE_REGISTRATION':
+        return 'directions_car';
+      default:
+        return 'article';
+    }
+  }
 
-    // Permissions & Security
-    case 'security':
-      return Icons.security;
-    case 'gavel':
-      return Icons.gavel;
-    case 'target': // Często używane jako cel pozwolenia
-      return Icons.gps_fixed;
-    case 'family_restroom':
-      return Icons.family_restroom;
-    case 'elderly':
-      return Icons.elderly;
+  DocumentCategory get category {
+    final rawCat = (metadata['category'] as String?)?.toLowerCase();
+    if (rawCat != null) {
+      switch (rawCat) {
+        case 'identity':
+          return DocumentCategory.identity;
+        case 'qualification':
+        case 'permissions':
+          return DocumentCategory.permissions;
+        case 'social':
+          return DocumentCategory.social;
+        case 'transport':
+          return DocumentCategory.transport;
+        case 'education':
+          return DocumentCategory.education;
+      }
+    }
 
-    // UI Elements
-    case 'description':
-      return Icons.description;
-    case 'numbers':
-      return Icons.numbers;
-    case 'card_membership':
-      return Icons.card_membership;
-    case 'credit_card':
-      return Icons.credit_card;
-    case 'event':
-      return Icons.event;
-    case 'calendar_today':
-      return Icons.calendar_today;
-    case 'star':
-      return Icons.star;
-    case 'loyalty':
-      return Icons.loyalty;
-    case 'corporate_fare':
-      return Icons.corporate_fare;
-    case 'event_seat':
-      return Icons.event_seat;
-    case 'location_city':
-      return Icons.location_city;
-    case 'category':
-      return Icons.category;
+    switch (type.toUpperCase()) {
+      case 'ID_CARD':
+        return DocumentCategory.identity;
+      case 'DRIVERS_LICENSE':
+      case 'PASSPORT':
+        return DocumentCategory.permissions;
+      case 'LARGE_FAMILY_CARD':
+        return DocumentCategory.social;
+      case 'VEHICLE_REGISTRATION':
+        return DocumentCategory.transport;
+      default:
+        return DocumentCategory.other;
+    }
+  }
 
-    default:
-      return Icons.info_outline;
+  String get normalizedStatus => status.toUpperCase();
+
+  String get statusLabel {
+    switch (normalizedStatus) {
+      case 'ACTIVE':
+        return 'Ważny';
+      case 'PENDING':
+        return 'Oczekujący';
+      case 'EXPIRED':
+        return 'Wygasły';
+      case 'REVOKED':
+        return 'Unieważniony';
+      default:
+        return 'Nieznany';
+    }
+  }
+
+  bool get isActive => normalizedStatus == 'ACTIVE';
+  bool get isPending => normalizedStatus == 'PENDING';
+  bool get isExpired => normalizedStatus == 'EXPIRED';
+  bool get isRevoked => normalizedStatus == 'REVOKED';
+
+  bool get isVerified => isActive;
+
+  String? get formattedIssuedAt => _formatDisplayDate(issuedAt);
+  String? get formattedExpiresAt => _formatDisplayDate(expiresAt);
+  String? get expiryDate => formattedExpiresAt;
+
+  String? _formatDisplayDate(String? rawDate) {
+    if (rawDate == null || rawDate.trim().isEmpty) {
+      return null;
+    }
+
+    final parsed = DateTime.tryParse(rawDate);
+    if (parsed == null) {
+      return rawDate;
+    }
+
+    return DateFormat('dd.MM.yyyy', 'pl').format(parsed);
   }
 }

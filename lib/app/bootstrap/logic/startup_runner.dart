@@ -1,3 +1,4 @@
+// lib\app\bootstrap\logic\startup_runner.dart
 import 'dart:async';
 
 import 'package:obywatel_plus/app/bootstrap/app_init_status.dart';
@@ -46,7 +47,7 @@ class StartupRunner {
       logger.i('⏳ Task [${task.name}] starting...');
 
       final result = await task.initialize().timeout(
-        const Duration(seconds: 35),
+        const Duration(seconds: 10),
         onTimeout: () => throw TimeoutException('Task ${task.name} timed out'),
       );
       return result;

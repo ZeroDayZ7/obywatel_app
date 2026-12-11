@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:obywatel_plus/app/config/env.dart';
 import 'package:obywatel_plus/app/lang/locale_keys.g.dart';
 import 'package:obywatel_plus/app/router/app_routes.dart';
+import 'package:obywatel_plus/app/theme/theme_extensions.dart';
 import 'package:obywatel_plus/core/design/widgets/ui/button.dart';
 import 'package:obywatel_plus/core/utils/validators.dart';
 import 'package:obywatel_plus/features/auth/application/auth/auth_controller.dart';
@@ -48,18 +50,23 @@ class _LoginFormState extends ConsumerState<LoginForm> {
     final passwordStr = _passwordController.text;
     final passwordBytes = utf8.encode(passwordStr);
 
-    await ref.read(authControllerProvider.notifier).login(email, passwordBytes);
-
-    if (apiConstants.isProduction) {
-      _passwordController.clear();
+    try {
+      await ref
+          .read(authControllerProvider.notifier)
+          .login(email, passwordBytes);
+    } finally {
       passwordBytes.fillRange(0, passwordBytes.length, 0);
+
+      if (apiConstants.isProduction) {
+        _passwordController.clear();
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final iconColor = Colors.green.shade700;
+    final iconColor = context.statusColors.success;
 
     final isLoading = authState.maybeWhen(
       authenticating: () => true,
@@ -74,7 +81,7 @@ class _LoginFormState extends ConsumerState<LoginForm> {
           const SizedBox(height: 16),
           AppTextField(
             controller: _emailController,
-            labelKey: LocaleKeys.common_email,
+            labelKey: LocaleKeys.common_identifier,
             enabled: !isLoading,
             prefixIcon: Icon(Icons.alternate_email, color: iconColor),
             validator: Validators.validateEmail,
@@ -97,7 +104,7 @@ class _LoginFormState extends ConsumerState<LoginForm> {
           ),
           const SizedBox(height: 24),
           AppButton(
-            labelKey: LocaleKeys.login_submit,
+            label: LocaleKeys.login_submit.tr(),
             onPressed: isLoading ? null : _handleLogin,
             variant: AppButtonVariant.primary,
             fullWidth: true,
@@ -107,7 +114,7 @@ class _LoginFormState extends ConsumerState<LoginForm> {
           Align(
             alignment: Alignment.centerRight,
             child: AppButton(
-              labelKey: LocaleKeys.login_forgot_password,
+              label: LocaleKeys.login_forgot_password.tr(),
               onPressed: isLoading
                   ? null
                   : () => context.push(AppRoutes.resetPassword),

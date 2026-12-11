@@ -23,7 +23,7 @@ class _GlobalNotificationOverlayState
   @override
   Widget build(BuildContext context) {
     ref.listen<List<AppNotification>>(globalNotificationProvider, (prev, next) {
-      _handleChanges(prev ?? [], next);
+      _handleChanges(prev ?? const [], next);
     });
 
     return Stack(
@@ -54,31 +54,48 @@ class _GlobalNotificationOverlayState
     List<AppNotification> oldList,
     List<AppNotification> newList,
   ) {
-    // 1. Wykrywanie nowych elementów (Dodawanie)
     for (final item in newList) {
-      if (!oldList.contains(item)) {
+      final exists = _currentItems.any((e) => e.id == item.id);
+      if (!exists) {
         _currentItems.add(item);
         _listKey.currentState?.insertItem(
           _currentItems.length - 1,
           duration: const Duration(milliseconds: 500),
         );
 
-        // TRIGGER FEEDBACK (Senior approach: Reagujemy tutaj)
         _triggerHapticFeedback(item.type);
       }
     }
 
-    // 2. Wykrywanie usuniętych elementów (Usuwanie)
     for (int i = _currentItems.length - 1; i >= 0; i--) {
       final item = _currentItems[i];
-      if (!newList.contains(item)) {
-        _currentItems.removeAt(i);
+      final stillExists = newList.any((e) => e.id == item.id);
+      if (!stillExists) {
+        final removedItem = _currentItems.removeAt(i);
         _listKey.currentState?.removeItem(
           i,
-          (context, animation) => _buildItem(item, animation),
+          (context, animation) => _buildRemovalItem(removedItem, animation),
           duration: const Duration(milliseconds: 300),
         );
       }
+    }
+  }
+
+  void _removeLocalItem(String id, {bool syncProvider = true}) {
+    final index = _currentItems.indexWhere((item) => item.id == id);
+    if (index == -1) {
+      return;
+    }
+
+    final removedItem = _currentItems.removeAt(index);
+    _listKey.currentState?.removeItem(
+      index,
+      (context, animation) => _buildRemovalItem(removedItem, animation),
+      duration: const Duration(milliseconds: 300),
+    );
+
+    if (syncProvider) {
+      ref.read(globalNotificationProvider.notifier).remove(id);
     }
   }
 
@@ -103,10 +120,34 @@ class _GlobalNotificationOverlayState
       ),
       child: FadeTransition(
         opacity: animation,
+        child: Dismissible(
+          key: ValueKey(item.id),
+          direction: DismissDirection.horizontal,
+          onDismissed: (_) {
+            _removeLocalItem(item.id);
+          },
+          child: AnimatedToastWidget(
+            notification: item,
+            onClose: () => _removeLocalItem(item.id),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRemovalItem(AppNotification item, Animation<double> animation) {
+    return SlideTransition(
+      position: animation.drive(
+        Tween<Offset>(
+          begin: Offset.zero,
+          end: const Offset(1, 0),
+        ).chain(CurveTween(curve: Curves.easeInCubic)),
+      ),
+      child: FadeTransition(
+        opacity: animation,
         child: AnimatedToastWidget(
           notification: item,
-          onClose: () =>
-              ref.read(globalNotificationProvider.notifier).remove(item.id),
+          onClose: () {},
         ),
       ),
     );

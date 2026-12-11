@@ -54,7 +54,7 @@ final class AuthFreshProvider
   }
 }
 
-String _$authFreshHash() => r'60bc866376483d444a7c89ec3a6e1d14714e2ce2';
+String _$authFreshHash() => r'af2b6e66b778c0135225a532cd9234f1d390d2ea';
 
 @ProviderFor(authDio)
 final authDioProvider = AuthDioProvider._();
@@ -94,7 +94,7 @@ final class AuthDioProvider extends $FunctionalProvider<Dio, Dio, Dio>
   }
 }
 
-String _$authDioHash() => r'fab23ee2522a1a89acdc00d211abddb539d237bd';
+String _$authDioHash() => r'76f732eae6ab762618c4a4951739b5b36d985832';
 
 @ProviderFor(refreshDio)
 final refreshDioProvider = RefreshDioProvider._();
@@ -134,7 +134,47 @@ final class RefreshDioProvider extends $FunctionalProvider<Dio, Dio, Dio>
   }
 }
 
-String _$refreshDioHash() => r'a721ce324776cc0de0ff32aa4b6921257511a665';
+String _$refreshDioHash() => r'505f8489ec04594180c141f3a20cf4e67b62a710';
+
+@ProviderFor(noAuthDio)
+final noAuthDioProvider = NoAuthDioProvider._();
+
+final class NoAuthDioProvider extends $FunctionalProvider<Dio, Dio, Dio>
+    with $Provider<Dio> {
+  NoAuthDioProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'noAuthDioProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$noAuthDioHash();
+
+  @$internal
+  @override
+  $ProviderElement<Dio> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  Dio create(Ref ref) {
+    return noAuthDio(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Dio value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Dio>(value),
+    );
+  }
+}
+
+String _$noAuthDioHash() => r'12033c9502911283d1cea511666462dbc075429d';
 
 @ProviderFor(publicDio)
 final publicDioProvider = PublicDioProvider._();
@@ -174,47 +214,7 @@ final class PublicDioProvider extends $FunctionalProvider<Dio, Dio, Dio>
   }
 }
 
-String _$publicDioHash() => r'3dbfc92ca38d77d439e736c88dd7ae0075eda085';
-
-@ProviderFor(resetDio)
-final resetDioProvider = ResetDioProvider._();
-
-final class ResetDioProvider extends $FunctionalProvider<Dio, Dio, Dio>
-    with $Provider<Dio> {
-  ResetDioProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'resetDioProvider',
-        isAutoDispose: false,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$resetDioHash();
-
-  @$internal
-  @override
-  $ProviderElement<Dio> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
-
-  @override
-  Dio create(Ref ref) {
-    return resetDio(ref);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(Dio value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<Dio>(value),
-    );
-  }
-}
-
-String _$resetDioHash() => r'79f30774e6b81d2a4110b49d893aa644875adee6';
+String _$publicDioHash() => r'796f53635a980bfa2ba54af2ea70a0813cfd3313';
 
 @ProviderFor(apiClient)
 final apiClientProvider = ApiClientProvider._();
@@ -256,6 +256,48 @@ final class ApiClientProvider
 }
 
 String _$apiClientHash() => r'a5b461a3c5bcb7cd7880a74b4806ee7b682c1c89';
+
+@ProviderFor(noAuthApiClient)
+final noAuthApiClientProvider = NoAuthApiClientProvider._();
+
+final class NoAuthApiClientProvider
+    extends
+        $FunctionalProvider<NoAuthApiClient, NoAuthApiClient, NoAuthApiClient>
+    with $Provider<NoAuthApiClient> {
+  NoAuthApiClientProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'noAuthApiClientProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$noAuthApiClientHash();
+
+  @$internal
+  @override
+  $ProviderElement<NoAuthApiClient> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  NoAuthApiClient create(Ref ref) {
+    return noAuthApiClient(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(NoAuthApiClient value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<NoAuthApiClient>(value),
+    );
+  }
+}
+
+String _$noAuthApiClientHash() => r'80b2a76cd3a13207f44ca093ec8ae92fee47ed03';
 
 @ProviderFor(publicApiClient)
 final publicApiClientProvider = PublicApiClientProvider._();
@@ -299,44 +341,50 @@ final class PublicApiClientProvider
 
 String _$publicApiClientHash() => r'20b91b552704a886f8ae3ff7b5aca36f8d9154e9';
 
-@ProviderFor(resetApiClient)
-final resetApiClientProvider = ResetApiClientProvider._();
+@ProviderFor(appWebSocketClient)
+final appWebSocketClientProvider = AppWebSocketClientProvider._();
 
-final class ResetApiClientProvider
+final class AppWebSocketClientProvider
     extends
-        $FunctionalProvider<PublicApiClient, PublicApiClient, PublicApiClient>
-    with $Provider<PublicApiClient> {
-  ResetApiClientProvider._()
+        $FunctionalProvider<
+          AppWebSocketClient,
+          AppWebSocketClient,
+          AppWebSocketClient
+        >
+    with $Provider<AppWebSocketClient> {
+  AppWebSocketClientProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'resetApiClientProvider',
+        name: r'appWebSocketClientProvider',
         isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$resetApiClientHash();
+  String debugGetCreateSourceHash() => _$appWebSocketClientHash();
 
   @$internal
   @override
-  $ProviderElement<PublicApiClient> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
+  $ProviderElement<AppWebSocketClient> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
 
   @override
-  PublicApiClient create(Ref ref) {
-    return resetApiClient(ref);
+  AppWebSocketClient create(Ref ref) {
+    return appWebSocketClient(ref);
   }
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(PublicApiClient value) {
+  Override overrideWithValue(AppWebSocketClient value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<PublicApiClient>(value),
+      providerOverride: $SyncValueProvider<AppWebSocketClient>(value),
     );
   }
 }
 
-String _$resetApiClientHash() => r'e973aefb30384ee7f9f2df7174800b6111d7b3e1';
+String _$appWebSocketClientHash() =>
+    r'df7e7d7895b863519e64a5e69b4ca7e720d00018';

@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 > 🇬🇧 **English** | [🇵🇱 Polski](README.pl.md)
+=======
+# Obywatel Plus (Obywatel+)
+>>>>>>> 9ec917d8a5868fc459d8b93dfeaf8de4f1fc8934
 
 # Obywatel Plus (Obywatel+)
 
@@ -22,8 +26,9 @@ Traditional governance relies on flat, mandatory tributes disconnected from actu
 
 ---
 
-## 🚀 Features
+## Features
 
+<<<<<<< HEAD
 - **Digital Identity** – Cryptographically verified storage and presentation of official citizen documents.
 - **E2EE Secure Messaging** – End-to-end encrypted peer-to-peer and citizen-to-office communication.
 - **Liquid Governance & Declarations** – Real-time issue voting, liquid proxy delegation, and annual budget opt-in modules _(in redesign)_.
@@ -41,9 +46,28 @@ Traditional governance relies on flat, mandatory tributes disconnected from actu
 - **Cryptography & Secrets Infrastructure:** Rust (`kms-platform` / `vhsm-daemon`)
 - **Data Layer:** PostgreSQL, Redis, MySQL
 - **Authentication & Identity:** JWT, SPIFFE/SPIRE mTLS workload identity, and Signal-based E2EE protocols
+=======
+- **Digital Identity** – Verify and store your official documents securely.
+- **Secure Messaging** – Communicate with government offices safely.
+- **Government Services** – Access applications, notifications, and public services in one place.
+- **Multi-Platform** – Works on Android, iOS, and Windows.
+- **Advanced Security** – PIN, biometrics, and encrypted storage.
+- **Real-Time Notifications** – Stay up-to-date with official alerts.
+
+## Tech Stack
+
+- **Frontend:** Flutter + Riverpod
+- **Backend:** GO - _Repository:_ [services_obywatel_app](https://github.com/ZeroDayZ7/services_obywatel_app)
+- **Database:** MySQL, PostgreSQL
+- **Authentication:** JWT + secure session management
+- **State Management:** Riverpod
+
+## Security Highlights
+>>>>>>> 9ec917d8a5868fc459d8b93dfeaf8de4f1fc8934
 
 ---
 
+<<<<<<< HEAD
 ## Security & KMS Platform Highlights
 
 Backend infrastructure security is powered by a dedicated **KMS Platform** responsible for zero-trust secret management across all microservices:
@@ -55,6 +79,8 @@ Backend infrastructure security is powered by a dedicated **KMS Platform** respo
 
 ---
 
+=======
+>>>>>>> 9ec917d8a5868fc459d8b93dfeaf8de4f1fc8934
 ## Architecture & Codebase Map
 
 For a detailed breakdown of the application entry point, initialization sequence, lifecycle observers, and root widget tree, see the architecture guide:
@@ -65,7 +91,11 @@ For a detailed breakdown of the application entry point, initialization sequence
   <img src="docs/media/github-banner.png" alt="Obywatel Plus Banner" width="100%">
 </p>
 
+<<<<<<< HEAD
 ---
+=======
+WIP
+>>>>>>> 9ec917d8a5868fc459d8b93dfeaf8de4f1fc8934
 
 ## License
 

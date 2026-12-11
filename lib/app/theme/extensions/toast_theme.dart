@@ -18,16 +18,21 @@ class ToastTheme extends ThemeExtension<ToastTheme> {
     required this.borderRadius,
   });
 
-  /// FABRYKA: tworzy instancję zależnie od trybu jasny/ciemny
-  factory ToastTheme.fromMode(bool isDark) {
-    return ToastTheme(
-      successColor: isDark ? Colors.greenAccent : Colors.green,
-      errorColor: AppColors.error,
-      infoColor: isDark ? Colors.blueAccent : AppColors.accent,
-      textStyle: const TextStyle(color: Colors.white, fontSize: 14),
-      borderRadius: const BorderRadius.all(Radius.circular(12)),
-    );
-  }
+factory ToastTheme.fromColorScheme(ColorScheme colorScheme) {
+  final isDark = colorScheme.brightness == Brightness.dark;
+
+  return ToastTheme(
+    successColor: isDark ? const Color(0xFF81C784) : AppColors.success,
+    errorColor: colorScheme.error,
+    infoColor: colorScheme.primary,
+    textStyle: TextStyle(
+      color: colorScheme.onSurface,
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+    ),
+    borderRadius: const BorderRadius.all(Radius.circular(12)),
+  );
+}
 
   @override
   ToastTheme copyWith({
