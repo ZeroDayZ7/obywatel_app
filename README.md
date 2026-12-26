@@ -5,9 +5,11 @@
 > **Status: Architectural Recalibration (v2 Paradigm Shift)**  
 > The project is currently undergoing a core conceptual and architectural recalculation—evolving from a traditional e-government client into an **On-Demand Civic Operating System** built on **Liquid Democracy**, **Modular Sovereignty**, and a **Zero-Tribute (Pre-Paid vs. Subscription)** public service model.
 
-An **open-source, multi-platform Civic OS** designed for sovereign digital identity, end-to-end encrypted communication, liquid vote delegation, and transparent, choice-driven public services.
+<p align="center">
+  <img src="docs/media/Arch-v3.png" alt="Opis obrazka" width="80%">
+</p>
 
----
+An **open-source, multi-platform Civic OS** designed for sovereign digital identity, end-to-end encrypted communication, liquid vote delegation, and transparent, choice-driven public services.
 
 ## Core Paradigm: The Service State (Zero-Tribute Model)
 
@@ -20,8 +22,6 @@ Traditional governance relies on flat, mandatory tributes disconnected from actu
   - _Pre-Paid / Pay-As-You-Go Track (Zero-Debt Independence):_ No fixed bills or administrative debt—citizens pay only at the point of use (e.g., QR-tracked pre-paid utility bags/vouchers redeemed at drop-off points).
 - **Annual Opt-In Declarations** – Explicit yearly allocation for ideological, cultural, or public media institutions rather than forced universal levies.
 
----
-
 ## Features
 
 - **Digital Identity** – Cryptographically verified storage and presentation of official citizen documents.
@@ -30,8 +30,6 @@ Traditional governance relies on flat, mandatory tributes disconnected from actu
 - **QR-Tracked Utility & Service Ledger** – Unified interface for managing pre-paid tokens, service subscriptions, and verifiable drop-offs _(planned)_.
 - **Multi-Platform** – Native experience across Android, iOS, and Windows.
 - **Zero-Trust Security** – Hardware-backed biometrics, PIN throttling, envelope encryption, and automated credential rotation.
-
----
 
 ## Tech Stack & Ecosystem
 
@@ -42,8 +40,6 @@ Traditional governance relies on flat, mandatory tributes disconnected from actu
 - **Data Layer:** PostgreSQL, Redis, MySQL
 - **Authentication & Identity:** JWT, SPIFFE/SPIRE mTLS workload identity, and Signal-based E2EE protocols
 
----
-
 ## Security & KMS Platform Highlights
 
 Backend infrastructure security is powered by a dedicated **KMS Platform** responsible for zero-trust secret management across all microservices:
@@ -52,8 +48,6 @@ Backend infrastructure security is powered by a dedicated **KMS Platform** respo
 - **Sidecar Secret Injection:** Local Unix Domain Socket (UDS) sidecar caching (`secret-agent`) delivering short-lived secrets directly to services without disk exposure.
 - **Dynamic Credential Rotation:** Automated, zero-downtime rotation of **PostgreSQL** database credentials and **Redis** ACL tokens across microservices.
 - **Client-Side Hardening:** Encrypted local storage, PIN protection with attempt throttling, biometric authentication _(in progress)_, and immediate session invalidation on compromised devices.
-
----
 
 ## Architecture & Codebase Map
 
@@ -64,8 +58,6 @@ For a detailed breakdown of the application entry point, initialization sequence
 <p align="center">
   <img src="docs/media/github-banner.png" alt="Obywatel Plus Banner" width="100%">
 </p>
-
----
 
 ## License
 
