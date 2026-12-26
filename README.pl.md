@@ -49,16 +49,6 @@ Bezpieczeństwo infrastruktury backendowej zapewnia dedykowana **KMS Platform**,
 - **Dynamiczna rotacja poświadczeń:** Automatyczna, bezprzerwowa rotacja danych dostępowych do baz danych **PostgreSQL** oraz tokenów ACL w **Redisie** dla poszczególnych mikroserwisów.
 - **Ochrona po stronie klienta:** Szyfrowana lokalna pamięć, ochrona PIN z ograniczaniem liczby prób, logowanie biometryczne _(w trakcie wdrażania)_ oraz natychmiastowe wylogowanie na skompromitowanych urządzeniach.
 
-## Architektura i mapa kodu
-
-Szczegółowy opis punktu startowego aplikacji, sekwencji inicjalizacji, obserwatorów cyklu życia oraz drzewa komponentów znajdziesz w dokumentacji architektury:
-
-- **[Przegląd architektury i uruchamiania](docs/INDEX.md)** — przepływ startowy krok po kroku, inicjalizacja usług i warstwy bezpieczeństwa.
-
-<p align="center">
-  <img src="docs/media/github-banner.png" alt="Obywatel Plus Banner" width="100%">
-</p>
-
 ## Licencja
 
 Licencja MIT – szczegóły w pliku [LICENSE](LICENSE).

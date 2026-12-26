@@ -49,16 +49,6 @@ Backend infrastructure security is powered by a dedicated **KMS Platform** respo
 - **Dynamic Credential Rotation:** Automated, zero-downtime rotation of **PostgreSQL** database credentials and **Redis** ACL tokens across microservices.
 - **Client-Side Hardening:** Encrypted local storage, PIN protection with attempt throttling, biometric authentication _(in progress)_, and immediate session invalidation on compromised devices.
 
-## Architecture & Codebase Map
-
-For a detailed breakdown of the application entry point, initialization sequence, lifecycle observers, and root widget tree, see the architecture guide:
-
-- **[Architecture & Bootstrapping Overview](docs/INDEX.md)** — Step-by-step startup flow, service initialization, and security wrappers.
-
-<p align="center">
-  <img src="docs/media/github-banner.png" alt="Obywatel Plus Banner" width="100%">
-</p>
-
 ## License
 
 MIT License – see [LICENSE](LICENSE) for details.
