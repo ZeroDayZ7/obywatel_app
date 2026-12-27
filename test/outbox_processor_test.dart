@@ -89,6 +89,9 @@ class FakeChatsRepository implements ChatsRepository {
   }) async => const <Message>[];
 
   @override
+  Future<void> markConversationAsRead(String conversationId) async {}
+
+  @override
   Future<void> sendMessage({
     required String conversationId,
     required String content,
@@ -97,6 +100,18 @@ class FakeChatsRepository implements ChatsRepository {
 
   @override
   Future<Map<String, dynamic>?> getAttachmentMetadata(String attachmentId) async => null;
+
+  @override
+  Future<String?> getAttachmentKey(String attachmentId) async => null;
+
+  @override
+  Future<void> saveAttachmentKey({
+    required String attachmentId,
+    required String attachmentKey,
+  }) async {}
+
+  @override
+  Future<void> deleteAttachmentKey(String attachmentId) async {}
 
   @override
   Future<void> saveAttachmentMetadata({
@@ -174,12 +189,18 @@ void main() {
         'createdAt': DateTime.now().toUtc().toIso8601String(),
       };
 
-      final event = OutboxMessageEvent.fromJson(payload);
+      final event = OutboxMessageEvent.fromJson(
+        payload,
+        localId: 'local-outbox-id',
+      );
       expect(event.signalType, 2);
       expect(event.conversationId, conversationId);
 
       expect(
-        () => OutboxMessageEvent.fromJson({...payload, 'type': '0'}),
+        () => OutboxMessageEvent.fromJson(
+          {...payload, 'type': '0'},
+          localId: 'local-outbox-id',
+        ),
         throwsA(isA<FormatException>()),
       );
     },

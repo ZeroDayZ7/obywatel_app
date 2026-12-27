@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
+import 'package:obywatel_plus/core/crypto/symmetric_crypto.dart';
 import 'package:obywatel_plus/core/database/database.dart';
 import 'package:obywatel_plus/core/database/database_provider.dart';
 import 'package:obywatel_plus/core/logger/app_logger.dart';
 import 'package:obywatel_plus/core/logger/logger_provider.dart';
 import 'package:obywatel_plus/core/network/api_endpoints.dart';
 import 'package:obywatel_plus/core/storage/secure_storage_provider.dart';
+import 'package:obywatel_plus/core/storage/storage_keys.dart';
 import 'package:obywatel_plus/core/utils/device_info_service.dart';
 import 'package:obywatel_plus/features/auth/presentation/providers/auth_providers.dart';
 import 'package:obywatel_plus/features/communication/application/e2ee_crypto_service.dart';
@@ -37,6 +40,7 @@ class ChatsRepositoryImpl implements ChatsRepository {
   final String _currentUserId;
   final DeviceInfoService _deviceInfoService;
   final E2eeCryptoService _cryptoService;
+  final SymmetricCrypto _symmetricCrypto;
   final SecureStorageService _secureStorage;
   final LocalPlaintextMessageCache _plaintextStore =
       LocalPlaintextMessageCache();
@@ -46,6 +50,7 @@ class ChatsRepositoryImpl implements ChatsRepository {
     return OutboxEvent(
       id: row.id,
       payload: row.payload,
+      eventType: row.eventType,
       conversationId: row.conversationId,
       retryCount: row.retryCount,
       nextAttemptAt: row.nextAttemptAt,
@@ -200,29 +205,53 @@ class ChatsRepositoryImpl implements ChatsRepository {
     );
   }
 
-  MessageEntity? _selectPreferredAttachmentRow(
+  static String attachmentPlaceholderRowId(String attachmentId) {
+    final normalized = attachmentId.trim();
+    return normalized.isEmpty ? 'attachment:' : 'attachment:$normalized';
+  }
+
+  static MessageEntity? selectPreferredAttachmentRow(
     Iterable<MessageEntity> rows, {
     String? messageId,
+    String? attachmentId,
   }) {
+    MessageEntity? selectedRow;
     MessageEntity? nonPlaceholderRow;
+    final normalizedMessageId = messageId?.trim();
+    final normalizedAttachmentId = attachmentId?.trim();
+
     for (final row in rows) {
-      if (messageId != null &&
-          messageId.trim().isNotEmpty &&
-          row.id == messageId.trim()) {
+      if (normalizedMessageId != null &&
+          normalizedMessageId.isNotEmpty &&
+          row.id == normalizedMessageId) {
         return row;
       }
       if (!row.id.startsWith('attachment:')) {
         nonPlaceholderRow ??= row;
       }
+      if (normalizedAttachmentId != null &&
+          normalizedAttachmentId.isNotEmpty &&
+          row.id == attachmentPlaceholderRowId(normalizedAttachmentId)) {
+        selectedRow = row;
+      }
     }
+
     if (nonPlaceholderRow != null) {
       return nonPlaceholderRow;
     }
-    for (final row in rows) {
-      return row;
+    if (selectedRow != null) {
+      return selectedRow;
     }
-    return null;
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.first;
   }
+
+  MessageEntity? _selectPreferredAttachmentRow(
+    Iterable<MessageEntity> rows, {
+    String? messageId,
+  }) => selectPreferredAttachmentRow(rows, messageId: messageId);
 
   Future<MessageEntity?> _findMessageRowWithAttachmentMetadata(
     String attachmentId,
@@ -234,9 +263,9 @@ class ChatsRepositoryImpl implements ChatsRepository {
       return _selectPreferredAttachmentRow(rows);
     }
 
-    final candidates = await (_db.select(_db.messages)
-          ..where((tbl) => tbl.mediaHeader.isNotNull()))
-        .get();
+    final candidates = await (_db.select(
+      _db.messages,
+    )..where((tbl) => tbl.mediaHeader.isNotNull())).get();
 
     for (final candidate in candidates) {
       final raw = candidate.mediaHeader;
@@ -259,7 +288,9 @@ class ChatsRepositoryImpl implements ChatsRepository {
   }
 
   @override
-  Future<Map<String, dynamic>?> getAttachmentMetadata(String attachmentId) async {
+  Future<Map<String, dynamic>?> getAttachmentMetadata(
+    String attachmentId,
+  ) async {
     final normalizedAttachmentId = attachmentId.trim();
     if (normalizedAttachmentId.isEmpty) {
       _logger.w(
@@ -297,7 +328,9 @@ class ChatsRepositoryImpl implements ChatsRepository {
         );
         return null;
       }
-      final mapped = decoded.map((key, value) => MapEntry(key.toString(), value));
+      final mapped = decoded.map(
+        (key, value) => MapEntry(key.toString(), value),
+      );
       _logger.i(
         '[ATTACHMENT-DIAG] metadata read from Drift for attachmentId=$normalizedAttachmentId rowId=${row.id} keys=${mapped.keys.join(",")}',
         module: 'ChatsRepository',
@@ -312,6 +345,82 @@ class ChatsRepositoryImpl implements ChatsRepository {
       );
       return null;
     }
+  }
+
+  @override
+  Future<String?> getAttachmentKey(String attachmentId) async {
+    final normalizedAttachmentId = attachmentId.trim();
+    if (normalizedAttachmentId.isEmpty) {
+      return null;
+    }
+
+    final wrappedKey = await _db.cryptoKeysDao.getAttachmentKey(
+      normalizedAttachmentId,
+    );
+    if (wrappedKey == null || wrappedKey.trim().isEmpty) {
+      return null;
+    }
+
+    final wrappingKeyValue = await _secureStorage.read(
+      key: StorageKeys.databaseKey,
+    );
+    if (wrappingKeyValue == null || wrappingKeyValue.trim().isEmpty) {
+      return null;
+    }
+
+    final secretKey = SecretKey(
+      DatabaseKeyCodec.decodeHexKey(wrappingKeyValue),
+    );
+    final unwrapped = await _symmetricCrypto.unwrapKey(
+      wrappedKeyBase64: wrappedKey,
+      wrappingKey: secretKey,
+    );
+
+    return base64Encode(await unwrapped.extractBytes());
+  }
+
+  @override
+  Future<void> saveAttachmentKey({
+    required String attachmentId,
+    required String attachmentKey,
+  }) async {
+    final normalizedAttachmentId = attachmentId.trim();
+    final normalizedKey = attachmentKey.trim();
+    if (normalizedAttachmentId.isEmpty || normalizedKey.isEmpty) {
+      return;
+    }
+
+    final wrappingKeyValue = await _secureStorage.read(
+      key: StorageKeys.databaseKey,
+    );
+    if (wrappingKeyValue == null || wrappingKeyValue.trim().isEmpty) {
+      throw const FormatException(
+        'Database master key is missing; attachment DEK cannot be wrapped.',
+      );
+    }
+
+    final wrappingKey = SecretKey(
+      DatabaseKeyCodec.decodeHexKey(wrappingKeyValue),
+    );
+    final wrapped = await _symmetricCrypto.wrapKey(
+      keyToWrap: SecretKey(base64Decode(normalizedKey)),
+      wrappingKey: wrappingKey,
+    );
+
+    await _db.cryptoKeysDao.saveAttachmentKey(
+      attachmentId: normalizedAttachmentId,
+      keyBytes: base64Decode(wrapped),
+    );
+  }
+
+  @override
+  Future<void> deleteAttachmentKey(String attachmentId) async {
+    final normalizedAttachmentId = attachmentId.trim();
+    if (normalizedAttachmentId.isEmpty) {
+      return;
+    }
+
+    await _db.cryptoKeysDao.deleteAttachmentKey(normalizedAttachmentId);
   }
 
   @override
@@ -346,13 +455,19 @@ class ChatsRepositoryImpl implements ChatsRepository {
       'attachmentId': normalizedAttachmentId,
       'messageId': messageId?.trim().isNotEmpty == true ? messageId : null,
       'originalFilename': originalFileName?.trim() ?? '',
-      'originalContentType': mimeType?.trim().isNotEmpty == true ? mimeType : '',
+      'originalContentType': mimeType?.trim().isNotEmpty == true
+          ? mimeType
+          : '',
       'fileName': originalFileName?.trim() ?? '',
       'contentType': mimeType?.trim().isNotEmpty == true ? mimeType : '',
       'size': sizeBytes,
       'sha256': sha256.trim(),
-      'localFilePath': localFilePath?.trim().isNotEmpty == true ? localFilePath : null,
-      'thumbnailPath': thumbnailPath?.trim().isNotEmpty == true ? thumbnailPath : null,
+      'localFilePath': localFilePath?.trim().isNotEmpty == true
+          ? localFilePath
+          : null,
+      'thumbnailPath': thumbnailPath?.trim().isNotEmpty == true
+          ? thumbnailPath
+          : null,
       'status': status.trim().isNotEmpty ? status : 'ready',
       'isAvailableLocally': isAvailableLocally,
       'hasThumbnail': hasThumbnail,
@@ -365,18 +480,19 @@ class ChatsRepositoryImpl implements ChatsRepository {
         sha256.trim().isNotEmpty;
 
     final messageRow = messageId != null && messageId.trim().isNotEmpty
-        ? await (_db.select(_db.messages)
-              ..where((tbl) => tbl.id.equals(messageId.trim())))
-            .getSingleOrNull()
+        ? await (_db.select(
+            _db.messages,
+          )..where((tbl) => tbl.id.equals(messageId.trim()))).getSingleOrNull()
         : null;
     final byAttachmentRows = await (_db.select(
       _db.messages,
     )..where((tbl) => tbl.attachmentId.equals(normalizedAttachmentId))).get();
     final byAttachment = byAttachmentRows.isEmpty
         ? null
-        : _selectPreferredAttachmentRow(
+        : selectPreferredAttachmentRow(
             byAttachmentRows,
             messageId: messageId,
+            attachmentId: normalizedAttachmentId,
           );
 
     Map<String, dynamic>? persistedMetadata;
@@ -393,9 +509,12 @@ class ChatsRepositoryImpl implements ChatsRepository {
           );
           final keyLooksValid =
               (candidate['fileName']?.toString().trim().isNotEmpty ?? false) ||
-              (candidate['originalFilename']?.toString().trim().isNotEmpty ?? false) ||
-              (candidate['contentType']?.toString().trim().isNotEmpty ?? false) ||
-              (candidate['originalContentType']?.toString().trim().isNotEmpty ?? false) ||
+              (candidate['originalFilename']?.toString().trim().isNotEmpty ??
+                  false) ||
+              (candidate['contentType']?.toString().trim().isNotEmpty ??
+                  false) ||
+              (candidate['originalContentType']?.toString().trim().isNotEmpty ??
+                  false) ||
               (int.tryParse((candidate['size'] ?? '0').toString()) ?? 0) > 0 ||
               (candidate['sha256']?.toString().trim().isNotEmpty ?? false);
           if (keyLooksValid) {
@@ -413,9 +532,9 @@ class ChatsRepositoryImpl implements ChatsRepository {
         (row) => row.id != byAttachment.id,
       );
       for (final staleRow in staleRows) {
-        await (_db.delete(_db.messages)
-              ..where((tbl) => tbl.id.equals(staleRow.id)))
-            .go();
+        await (_db.delete(
+          _db.messages,
+        )..where((tbl) => tbl.id.equals(staleRow.id))).go();
       }
     }
 
@@ -427,27 +546,29 @@ class ChatsRepositoryImpl implements ChatsRepository {
         'attachmentId': normalizedAttachmentId,
         'messageId':
             normalizedMessageId != null && normalizedMessageId.isNotEmpty
-                ? normalizedMessageId
-                : (persistedMetadata['messageId']?.toString()),
+            ? normalizedMessageId
+            : (persistedMetadata['messageId']?.toString()),
       };
       if (targetRow == null) {
         final now = DateTime.now().toUtc();
-        await _db.into(_db.messages).insert(
-          MessagesCompanion(
-            id: Value('attachment:$normalizedAttachmentId'),
-            conversationId: const Value('local-attachment-pending'),
-            senderId: Value(_currentUserId),
-            senderDeviceId: const Value('local-attachment-device'),
-            attachmentId: Value(normalizedAttachmentId),
-            encryptedPayload: Value(utf8.encode('')),
-            content: const Value(''),
-            type: const Value('text'),
-            status: const Value('pending'),
-            mediaHeader: Value(utf8.encode(jsonEncode(mergedMetadata))),
-            createdAt: Value(now),
-            updatedAt: Value(now),
-          ),
-        );
+        await _db
+            .into(_db.messages)
+            .insert(
+              MessagesCompanion(
+                id: Value('attachment:$normalizedAttachmentId'),
+                conversationId: const Value('local-attachment-pending'),
+                senderId: Value(_currentUserId),
+                senderDeviceId: const Value('local-attachment-device'),
+                attachmentId: Value(normalizedAttachmentId),
+                encryptedPayload: Value(utf8.encode('')),
+                content: const Value(''),
+                type: const Value('text'),
+                status: const Value('pending'),
+                mediaHeader: Value(utf8.encode(jsonEncode(mergedMetadata))),
+                createdAt: Value(now),
+                updatedAt: Value(now),
+              ),
+            );
         return;
       }
 
@@ -474,30 +595,32 @@ class ChatsRepositoryImpl implements ChatsRepository {
         '[ATTACHMENT-DIAG] no row found for attachmentId=$normalizedAttachmentId; creating Drift placeholder row id=$placeholderId',
         module: 'ChatsRepository',
       );
-      await _db.into(_db.messages).insert(
-        MessagesCompanion(
-          id: Value(placeholderId),
-          conversationId: const Value('local-attachment-pending'),
-          senderId: Value(_currentUserId),
-          senderDeviceId: const Value('local-attachment-device'),
-          attachmentId: Value(normalizedAttachmentId),
-          encryptedPayload: Value(utf8.encode('')),
-          content: const Value(''),
-          type: const Value('text'),
-          status: const Value('pending'),
-          mediaHeader: Value(utf8.encode(jsonEncode(metadata))),
-          createdAt: Value(now),
-          updatedAt: Value(now),
-        ),
-      );
+      await _db
+          .into(_db.messages)
+          .insert(
+            MessagesCompanion(
+              id: Value(placeholderId),
+              conversationId: const Value('local-attachment-pending'),
+              senderId: Value(_currentUserId),
+              senderDeviceId: const Value('local-attachment-device'),
+              attachmentId: Value(normalizedAttachmentId),
+              encryptedPayload: Value(utf8.encode('')),
+              content: const Value(''),
+              type: const Value('text'),
+              status: const Value('pending'),
+              mediaHeader: Value(utf8.encode(jsonEncode(metadata))),
+              createdAt: Value(now),
+              updatedAt: Value(now),
+            ),
+          );
       return;
     }
 
     final normalizedMessageId = messageId?.trim();
     final resolvedMessageId =
         normalizedMessageId != null && normalizedMessageId.isNotEmpty
-            ? normalizedMessageId
-            : targetRow.id;
+        ? normalizedMessageId
+        : targetRow.id;
 
     if (resolvedMessageId != targetRow.id) {
       _logger.i(
@@ -539,6 +662,7 @@ class ChatsRepositoryImpl implements ChatsRepository {
     String currentUserId,
     this._deviceInfoService,
     this._cryptoService,
+    this._symmetricCrypto,
     this._secureStorage,
   ) : _currentUserId = currentUserId;
 
@@ -586,6 +710,25 @@ class ChatsRepositoryImpl implements ChatsRepository {
         module: 'ChatsRepository',
       );
     }
+  }
+
+  Future<String> _resolveMessageContentForPersistence(
+    String messageId,
+    String decryptedText,
+  ) async {
+    final normalizedText = decryptedText.trim();
+    if (normalizedText.isNotEmpty) {
+      return normalizedText;
+    }
+
+    final existing = await (_db.select(
+      _db.messages,
+    )..where((tbl) => tbl.id.equals(messageId))).getSingleOrNull();
+
+    final preserved = existing?.content.trim();
+    return preserved != null && preserved.isNotEmpty
+        ? preserved
+        : normalizedText;
   }
 
   bool _isCurrentUserMessage(MessageDto dto) =>
@@ -756,32 +899,74 @@ class ChatsRepositoryImpl implements ChatsRepository {
   Stream<Message> get incomingMessagesStream =>
       _incomingMessagesController.stream;
 
+  Future<List<Conversation>> _buildConversationList(
+    Iterable<ConversationEntity> entities,
+  ) async {
+    if (entities.isEmpty) {
+      return const <Conversation>[];
+    }
+
+    final batchMessageMap = await _db.chatsDao
+        .getLatestMessagesForConversations(
+          entities.map((entity) => entity.id),
+          limitPerConversation: 20,
+        );
+
+    final list = <Conversation>[];
+    for (final entity in entities) {
+      final messages = batchMessageMap[entity.id] ?? const <MessageEntity>[];
+      final memberRows =
+          await (_db.select(_db.conversationMembers)..where(
+                (tbl) =>
+                    tbl.conversationId.equals(entity.id) &
+                    tbl.deletedAt.isNull(),
+              ))
+              .get();
+      final currentUserMember = memberRows
+          .cast<ConversationMemberEntity?>()
+          .firstWhere(
+            (member) => member != null && member.userId == _currentUserId,
+            orElse: () => null,
+          );
+      final lastReadSequence = currentUserMember?.lastReadSequence.toInt() ?? 0;
+      final lastSequence = entity.lastSequence.toInt();
+      final unreadCount = lastSequence > lastReadSequence
+          ? lastSequence - lastReadSequence
+          : 0;
+
+      await _hydratePlaintextCacheForIds(messages.map((message) => message.id));
+      list.add(
+        Conversation(
+          id: entity.id,
+          type: entity.type,
+          title: entity.title,
+          lastSequence: lastSequence,
+          lastReadSequence: lastReadSequence,
+          unreadCount: unreadCount,
+          members: memberRows
+              .map(
+                (m) => ConversationMember(
+                  id: m.id,
+                  conversationId: m.conversationId,
+                  userId: m.userId,
+                  role: m.role,
+                  lastReadSequence: m.lastReadSequence.toInt(),
+                ),
+              )
+              .toList(),
+          messages: messages.map(_messageFromEntity).toList(),
+          updatedAt: entity.updatedAt,
+        ),
+      );
+    }
+    return list;
+  }
+
   @override
   Stream<List<Conversation>> watchConversations() {
-    return _db.chatsDao.watchActiveConversations().asyncMap((entities) async {
-      final list = <Conversation>[];
-      for (final entity in entities) {
-        final messages = await _db.chatsDao.getMessagesForConversation(
-          entity.id,
-          limit: 20,
-        );
-        await _hydratePlaintextCacheForIds(
-          messages.map((message) => message.id),
-        );
-        list.add(
-          Conversation(
-            id: entity.id,
-            type: entity.type,
-            title: entity.title,
-            lastSequence: entity.lastSequence.toInt(),
-            members: const [],
-            messages: messages.map(_messageFromEntity).toList(),
-            updatedAt: entity.updatedAt,
-          ),
-        );
-      }
-      return list;
-    });
+    return _db.chatsDao.watchActiveConversations().asyncMap(
+      _buildConversationList,
+    );
   }
 
   Future<String?> _findExistingConversationIdForPeer(String peerUserId) async {
@@ -1051,29 +1236,11 @@ class ChatsRepositoryImpl implements ChatsRepository {
     try {
       final entities = await _db.chatsDao.watchActiveConversations().first;
       if (entities.isNotEmpty) {
-        final convs = <Conversation>[];
-        for (final entity in entities) {
-          final messages = await _db.chatsDao.getMessagesForConversation(
-            entity.id,
-            limit: 20,
-          );
-          convs.add(
-            Conversation(
-              id: entity.id,
-              type: entity.type,
-              title: entity.title,
-              lastSequence: entity.lastSequence.toInt(),
-              members: const [],
-              messages: messages.map(_messageFromEntity).toList(),
-              updatedAt: entity.updatedAt,
-            ),
-          );
-        }
-        return convs;
+        return await _buildConversationList(entities);
       }
 
       final dtos = await _apiClient.getConversations();
-      return saveConversationsFromRemote(dtos);
+      return await saveConversationsFromRemote(dtos);
     } catch (e, st) {
       _logger.e(
         'Błąd podczas pobierania konwersacji',
@@ -1083,6 +1250,25 @@ class ChatsRepositoryImpl implements ChatsRepository {
       );
       rethrow;
     }
+  }
+
+  @override
+  Future<void> markConversationAsRead(String conversationId) async {
+    final normalizedConversationId = conversationId.trim();
+    if (normalizedConversationId.isEmpty) {
+      return;
+    }
+
+    final latestSequence = await _db.chatsDao.getMaxMessageSequence(
+      normalizedConversationId,
+    );
+
+    await _apiClient.markConversationAsRead(normalizedConversationId);
+    await _db.chatsDao.updateLastReadSequence(
+      conversationId: normalizedConversationId,
+      userId: _currentUserId,
+      sequence: latestSequence,
+    );
   }
 
   @override
@@ -1121,7 +1307,8 @@ class ChatsRepositoryImpl implements ChatsRepository {
 
       final newMessages = <MessagesCompanion>[];
       final resolvedMessages = <Message>[];
-      final pendingAttachmentMetadata = <({String messageId, DecryptedMessageContent decryptedContent})>[];
+      final pendingAttachmentMetadata =
+          <({String messageId, DecryptedMessageContent decryptedContent})>[];
       for (final dto in dtos) {
         final isOwnMessage = _isCurrentUserMessage(dto);
         final persistedPlaintext = isOwnMessage
@@ -1140,9 +1327,10 @@ class ChatsRepositoryImpl implements ChatsRepository {
         }
 
         if (!isOwnMessage && decryptedContent != null) {
-          pendingAttachmentMetadata.add(
-            (messageId: dto.id, decryptedContent: decryptedContent),
-          );
+          pendingAttachmentMetadata.add((
+            messageId: dto.id,
+            decryptedContent: decryptedContent,
+          ));
         }
 
         newMessages.add(
@@ -1241,9 +1429,7 @@ class ChatsRepositoryImpl implements ChatsRepository {
       final attachmentMetadata = await _readAttachmentMetadataForMessage(
         attachmentId,
       );
-      final attachmentKey = await _secureStorage.read(
-        key: '$attachmentId-attachment-key',
-      );
+      final attachmentKey = await getAttachmentKey(attachmentId);
       if (attachmentKey == null || attachmentKey.trim().isEmpty) {
         throw const FormatException(
           'Attachment metadata missing: no valid key can be embedded in the encrypted message for this attachment.',
@@ -1449,6 +1635,36 @@ class ChatsRepositoryImpl implements ChatsRepository {
     return normalized.isEmpty ? null : normalized;
   }
 
+  static bool shouldProcessSignalMessageEvent(dynamic event) {
+    final payload = switch (event) {
+      OutboxEvent row => row.payload,
+      OutboxEventEntity row => row.payload,
+      _ => '',
+    };
+
+    final directType = switch (event) {
+      OutboxEvent row => row.eventType,
+      OutboxEventEntity row => row.eventType,
+      _ => null,
+    }?.trim();
+
+    if (directType != null && directType.isNotEmpty) {
+      return directType == 'SEND_MESSAGE';
+    }
+
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is! Map) {
+        return false;
+      }
+
+      final payloadType = decoded['eventType']?.toString().trim();
+      return payloadType == 'SEND_MESSAGE';
+    } catch (_) {
+      return false;
+    }
+  }
+
   Map<String, dynamic>? _decodeOutboxPayload(String rawPayload) {
     if (rawPayload.trim().isEmpty) {
       return null;
@@ -1516,43 +1732,27 @@ class ChatsRepositoryImpl implements ChatsRepository {
 
     final messages = <Message>[];
     for (final event in events) {
+      if (!ChatsRepositoryImpl.shouldProcessSignalMessageEvent(event)) {
+        continue;
+      }
+
       final payload = _decodeOutboxPayload(event.payload);
       if (payload == null) {
         continue;
       }
 
-      final nestedPayload = payload['payload'] is Map
-          ? Map<String, dynamic>.from(payload['payload'] as Map)
-          : const <String, dynamic>{};
-      final directEnvelope =
-          payload['ciphertext'] != null ||
-              payload['conversationId'] != null ||
-              payload['messageId'] != null
-          ? payload
-          : nestedPayload;
-
-      final createdAtValue =
-          _readOutboxString(directEnvelope['createdAt']) ??
-          _readOutboxString(payload['createdAt']) ??
-          _readOutboxString(nestedPayload['createdAt']);
+      final createdAtValue = _readOutboxString(payload['createdAt']);
       final conversationId =
-          _readOutboxString(directEnvelope['conversationId']) ??
           _readOutboxString(payload['conversationId']) ??
           _readOutboxString(event.conversationId) ??
           '';
       final messageId =
-          _readOutboxString(directEnvelope['messageId']) ??
           _readOutboxString(payload['messageId']) ??
           _readOutboxString(event.id) ??
-          event.id;
-      final ciphertext =
-          _readOutboxString(directEnvelope['ciphertext']) ??
-          _readOutboxString(nestedPayload['ciphertext']) ??
           '';
+      final ciphertext = _readOutboxString(payload['ciphertext']) ?? '';
       final signalTypeString =
-          _readOutboxString(directEnvelope['type']) ??
           _readOutboxString(payload['type']) ??
-          _readOutboxString(directEnvelope['signalType']) ??
           _readOutboxString(payload['signalType']);
 
       final normalizedSignalType = normalizeSignalType(signalTypeString);
@@ -1568,10 +1768,7 @@ class ChatsRepositoryImpl implements ChatsRepository {
         Message(
           id: messageId,
           conversationId: conversationId,
-          senderId:
-              _readOutboxString(directEnvelope['sender_id']) ??
-              _readOutboxString(directEnvelope['senderId']) ??
-              _currentUserId,
+          senderId: _currentUserId,
           content: ciphertext,
           isMine: true,
           createdAt: normalizeTransportTimestamp(
@@ -1613,56 +1810,6 @@ class ChatsRepositoryImpl implements ChatsRepository {
         parseRemoteMessageDtos(newMessages),
       );
 
-      if (remoteMessageDtos.isNotEmpty) {
-        final persistedCompanions = <MessagesCompanion>[];
-        final pendingAttachmentMetadata = <({String messageId, DecryptedMessageContent decryptedContent})>[];
-
-        for (final dto in remoteMessageDtos) {
-          final isOwnMessage = _isCurrentUserMessage(dto);
-          final persistedPlaintext = isOwnMessage
-              ? await _resolvePersistedPlaintextForOwnedMessage(dto)
-              : null;
-          final decryptedContent = isOwnMessage
-              ? null
-              : await _decryptInboundMessage(dto);
-
-          final decryptedText = isOwnMessage
-              ? persistedPlaintext ?? ''
-              : decryptedContent?.text ?? '';
-
-          if (!isOwnMessage && decryptedContent != null) {
-            pendingAttachmentMetadata.add(
-              (messageId: dto.id, decryptedContent: decryptedContent),
-            );
-            await _persistPlaintextForMessage(dto.id, decryptedText);
-            _logger.i(
-              '[CHAT-FLOW-4.1] inbound delta message decrypted conversationId=${dto.conversationId} message_id=${dto.id}',
-              module: 'ChatsRepository',
-            );
-          } else if (!isOwnMessage) {
-            _logger.w(
-              'Nie udało się odszyfrować wiadomości z delta sync; zachowuję ciphertext. '
-              'conversationId=${dto.conversationId} sender_id=${dto.senderId} message_id=${dto.id}',
-              module: 'ChatsRepository',
-            );
-          } else if (decryptedText.trim().isNotEmpty) {
-            await _persistPlaintextForMessage(dto.id, decryptedText);
-          }
-
-          persistedCompanions.add(
-            _messageDtoToCompanion(dto, decryptedContent: decryptedText),
-          );
-        }
-
-        await _db.chatsDao.upsertMessages(persistedCompanions);
-        for (final entry in pendingAttachmentMetadata) {
-          await _persistAttachmentMetadataFromDecryptedContent(
-            messageId: entry.messageId,
-            decryptedContent: entry.decryptedContent,
-          );
-        }
-      }
-
       final nextMessageVersion = resolveLastKnownMessageVersion(
         remoteMessageDtos,
         resolvedLastKnownMessageVersion,
@@ -1672,11 +1819,76 @@ class ChatsRepositoryImpl implements ChatsRepository {
         resolvedLastKnownContactVersion,
       );
 
-      await _db.syncStateDao.upsertCheckpoint(
-        userId: _currentUserId,
-        lastKnownMessageVersion: BigInt.from(nextMessageVersion),
-        lastKnownContactVersion: BigInt.from(nextContactVersion),
-      );
+      await _db.transaction(() async {
+        if (remoteMessageDtos.isNotEmpty) {
+          final persistedCompanions = <MessagesCompanion>[];
+          final pendingAttachmentMetadata =
+              <
+                ({String messageId, DecryptedMessageContent decryptedContent})
+              >[];
+
+          for (final dto in remoteMessageDtos) {
+            final isOwnMessage = _isCurrentUserMessage(dto);
+            final persistedPlaintext = isOwnMessage
+                ? await _resolvePersistedPlaintextForOwnedMessage(dto)
+                : null;
+            final decryptedContent = isOwnMessage
+                ? null
+                : await _decryptInboundMessage(dto);
+
+            final decryptedText = isOwnMessage
+                ? persistedPlaintext ?? ''
+                : decryptedContent?.text ?? '';
+
+            if (!isOwnMessage && decryptedContent != null) {
+              pendingAttachmentMetadata.add((
+                messageId: dto.id,
+                decryptedContent: decryptedContent,
+              ));
+              await _persistPlaintextForMessage(dto.id, decryptedText);
+              _logger.i(
+                '[CHAT-FLOW-4.1] inbound delta message decrypted conversationId=${dto.conversationId} message_id=${dto.id}',
+                module: 'ChatsRepository',
+              );
+            } else if (!isOwnMessage) {
+              _logger.w(
+                'Nie udało się odszyfrować wiadomości z delta sync; zachowuję ciphertext. '
+                'conversationId=${dto.conversationId} sender_id=${dto.senderId} message_id=${dto.id}',
+                module: 'ChatsRepository',
+              );
+            } else if (decryptedText.trim().isNotEmpty) {
+              await _persistPlaintextForMessage(dto.id, decryptedText);
+            }
+
+            final contentForPersistence =
+                await _resolveMessageContentForPersistence(
+                  dto.id,
+                  decryptedText,
+                );
+
+            persistedCompanions.add(
+              _messageDtoToCompanion(
+                dto,
+                decryptedContent: contentForPersistence,
+              ),
+            );
+          }
+
+          await _db.chatsDao.upsertMessages(persistedCompanions);
+          for (final entry in pendingAttachmentMetadata) {
+            await _persistAttachmentMetadataFromDecryptedContent(
+              messageId: entry.messageId,
+              decryptedContent: entry.decryptedContent,
+            );
+          }
+        }
+
+        await _db.syncStateDao.upsertCheckpoint(
+          userId: _currentUserId,
+          lastKnownMessageVersion: BigInt.from(nextMessageVersion),
+          lastKnownContactVersion: BigInt.from(nextContactVersion),
+        );
+      });
 
       _logger.i(
         '[CHAT-FLOW-4] syncDeltaFromRemote complete remoteMessages=${remoteMessageDtos.length} updatedContacts=${updatedContacts.length}',
@@ -1733,78 +1945,89 @@ class ChatsRepositoryImpl implements ChatsRepository {
   ) async {
     final conversations = <Conversation>[];
 
-    for (final dto in dtos) {
-      final conv = mapConversationFromDto(dto, _currentUserId);
-      await _db.chatsDao.upsertConversations([
-        ConversationsCompanion(
-          id: Value(dto.id),
-          type: Value(dto.type),
-          title: Value(dto.title),
-          lastSequence: Value(BigInt.from(dto.lastSequence)),
-          updatedAt: Value(normalizeTransportTimestamp(dto.updatedAt)),
-          createdAt: Value(normalizeTransportTimestamp(dto.createdAt)),
-          deletedAt: const Value.absent(),
-        ),
-      ]);
-
-      if (dto.members.isNotEmpty) {
-        await _db.chatsDao.upsertMembers(
-          dto.members
-              .map(
-                (member) => ConversationMembersCompanion(
-                  id: Value(member.id),
-                  conversationId: Value(member.conversationId),
-                  userId: Value(member.userId),
-                  role: Value(member.role),
-                  lastReadSequence: Value(BigInt.from(member.lastReadSequence)),
-                  createdAt: Value(DateTime.now().toUtc()),
-                  updatedAt: Value(DateTime.now().toUtc()),
-                  deletedAt: const Value.absent(),
-                ),
-              )
-              .toList(),
-        );
-      }
-
-      final remoteMessages = <MessagesCompanion>[];
-      final pendingAttachmentMetadata = <({String messageId, DecryptedMessageContent decryptedContent})>[];
-      for (final messageDto in _orderMessageDtos(
-        dto.messages?.whereType<MessageDto>() ?? const <MessageDto>[],
-      )) {
-        final isOwnMessage = _isCurrentUserMessage(messageDto);
-        final resolvedPlaintext = isOwnMessage
-            ? await _resolvePersistedPlaintextForOwnedMessage(messageDto)
-            : null;
-        final decryptedContent = isOwnMessage
-            ? null
-            : await _decryptInboundMessage(messageDto);
-
-        if (!isOwnMessage && decryptedContent != null) {
-          pendingAttachmentMetadata.add(
-            (messageId: messageDto.id, decryptedContent: decryptedContent),
-          );
-        }
-
-        remoteMessages.add(
-          _messageDtoToCompanion(
-            messageDto,
-            decryptedContent: (resolvedPlaintext ?? decryptedContent?.text ?? ''),
+    await _db.transaction(() async {
+      for (final dto in dtos) {
+        final conv = mapConversationFromDto(dto, _currentUserId);
+        await _db.chatsDao.upsertConversations([
+          ConversationsCompanion(
+            id: Value(dto.id),
+            type: Value(dto.type),
+            title: Value(dto.title),
+            lastSequence: Value(BigInt.from(dto.lastSequence)),
+            updatedAt: Value(normalizeTransportTimestamp(dto.updatedAt)),
+            createdAt: Value(normalizeTransportTimestamp(dto.createdAt)),
+            deletedAt: const Value.absent(),
           ),
-        );
-      }
+        ]);
 
-      if (remoteMessages.isNotEmpty) {
-        await _db.chatsDao.upsertMessages(remoteMessages);
-        for (final entry in pendingAttachmentMetadata) {
-          await _persistAttachmentMetadataFromDecryptedContent(
-            messageId: entry.messageId,
-            decryptedContent: entry.decryptedContent,
+        if (dto.members.isNotEmpty) {
+          await _db.chatsDao.upsertMembers(
+            dto.members
+                .map(
+                  (member) => ConversationMembersCompanion(
+                    id: Value(member.id),
+                    conversationId: Value(member.conversationId),
+                    userId: Value(member.userId),
+                    role: Value(member.role),
+                    lastReadSequence: Value(
+                      BigInt.from(member.lastReadSequence),
+                    ),
+                    createdAt: Value(DateTime.now().toUtc()),
+                    updatedAt: Value(DateTime.now().toUtc()),
+                    deletedAt: const Value.absent(),
+                  ),
+                )
+                .toList(),
           );
         }
-      }
 
-      conversations.add(conv);
-    }
+        final remoteMessages = <MessagesCompanion>[];
+        final pendingAttachmentMetadata =
+            <({String messageId, DecryptedMessageContent decryptedContent})>[];
+        for (final messageDto in _orderMessageDtos(
+          dto.messages?.whereType<MessageDto>() ?? const <MessageDto>[],
+        )) {
+          final isOwnMessage = _isCurrentUserMessage(messageDto);
+          final resolvedPlaintext = isOwnMessage
+              ? await _resolvePersistedPlaintextForOwnedMessage(messageDto)
+              : null;
+          final decryptedContent = isOwnMessage
+              ? null
+              : await _decryptInboundMessage(messageDto);
+
+          if (!isOwnMessage && decryptedContent != null) {
+            pendingAttachmentMetadata.add((
+              messageId: messageDto.id,
+              decryptedContent: decryptedContent,
+            ));
+          }
+
+          final persistedContent = await _resolveMessageContentForPersistence(
+            messageDto.id,
+            resolvedPlaintext ?? decryptedContent?.text ?? '',
+          );
+
+          remoteMessages.add(
+            _messageDtoToCompanion(
+              messageDto,
+              decryptedContent: persistedContent,
+            ),
+          );
+        }
+
+        if (remoteMessages.isNotEmpty) {
+          await _db.chatsDao.upsertMessages(remoteMessages);
+          for (final entry in pendingAttachmentMetadata) {
+            await _persistAttachmentMetadataFromDecryptedContent(
+              messageId: entry.messageId,
+              decryptedContent: entry.decryptedContent,
+            );
+          }
+        }
+
+        conversations.add(conv);
+      }
+    });
 
     _logger.i(
       'Zaktualizowano ${conversations.length} konwersacji',
@@ -1903,10 +2126,12 @@ class ChatsRepositoryImpl implements ChatsRepository {
           if (normalizedAttachmentId.isNotEmpty &&
               attachmentKey != null &&
               attachmentKey.trim().isNotEmpty) {
-            final keyRef = '$normalizedAttachmentId-attachment-key';
-            await _secureStorage.write(key: keyRef, value: attachmentKey);
+            await saveAttachmentKey(
+              attachmentId: normalizedAttachmentId,
+              attachmentKey: attachmentKey,
+            );
             _logger.i(
-              '[ATTACHMENT-DIAG] stored AES key for message_id=${dto.id} attachmentId=$normalizedAttachmentId keyRef=$keyRef',
+              '[ATTACHMENT-DIAG] stored AES key for message_id=${dto.id} attachmentId=$normalizedAttachmentId in Drift key-store',
               module: 'ChatsRepository',
             );
 
@@ -2034,10 +2259,10 @@ class ChatsRepositoryImpl implements ChatsRepository {
         normalizedType == 'text' || normalizedType == 'plain';
     final hasAttachment = (entity.attachmentId ?? '').trim().isNotEmpty;
 
-    _logger.i(
-      '[CHAT-FLOW-RENDER] Mapping message entity id=${entity.id} has_local_plaintext=${localPlaintext != null} attachmentId=${entity.attachmentId}',
-      module: 'ChatsRepository',
-    );
+    // _logger.i(
+    //   '[CHAT-FLOW-RENDER] Mapping message entity id=${entity.id} has_local_plaintext=${localPlaintext != null} attachmentId=${entity.attachmentId}',
+    //   module: 'ChatsRepository',
+    // );
 
     if (localPlaintext != null) {
       return Message(
@@ -2096,6 +2321,7 @@ ChatsRepository chatsRepository(Ref ref) {
   final currentUserId = ref.watch(currentUserIdProvider);
   final deviceInfoService = ref.watch(deviceInfoServiceProvider);
   final cryptoService = ref.watch(e2eeCryptoServiceProvider);
+  final symmetricCrypto = ref.watch(symmetricCryptoProvider);
   final secureStorage = ref.watch(secureStorageProvider);
 
   return ChatsRepositoryImpl(
@@ -2105,6 +2331,7 @@ ChatsRepository chatsRepository(Ref ref) {
     currentUserId,
     deviceInfoService,
     cryptoService,
+    symmetricCrypto,
     secureStorage,
   );
 }

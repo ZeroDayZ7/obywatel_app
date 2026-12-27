@@ -5,54 +5,70 @@ import 'package:obywatel_plus/app/bootstrap/logic/startup_task.dart';
 import 'package:obywatel_plus/app/bootstrap/logic/version/version_models.dart';
 import 'package:obywatel_plus/app/bootstrap/migration_service.dart';
 import 'package:obywatel_plus/core/database/database.dart';
+import 'package:obywatel_plus/core/database/database_provider.dart';
 import 'package:obywatel_plus/core/security/device_integrity/device_integrity_facade.dart';
 import 'package:obywatel_plus/core/security/security/security_service_provider.dart';
 import 'package:obywatel_plus/core/storage/secure_storage_provider.dart';
 import 'package:obywatel_plus/core/storage/shared_preferences_provider.dart';
 
+bool shouldResetLocalDataForDevelopment({
+  required bool isDebugMode,
+  required bool developerResetEnabled,
+}) {
+  return isDebugMode && developerResetEnabled;
+}
+
 class StorageInitTask implements StartupTask {
   final SecureStorageService storage;
   final SharedPreferencesService prefs;
-  final AppDatabase database;
+  final AppDatabase? database;
+  final AppDatabase Function()? databaseBuilder;
+  final bool developerResetEnabled;
 
   StorageInitTask({
     required this.storage,
     required this.prefs,
-    required this.database,
+    this.database,
+    this.databaseBuilder,
+    this.developerResetEnabled = false,
   });
 
   @override
   String get name => 'Storage & Database';
 
-
   @override
   Future<AppInitStatus?> initialize() async {
+    final shouldResetForDevelopment = shouldResetLocalDataForDevelopment(
+      isDebugMode: kDebugMode,
+      developerResetEnabled: developerResetEnabled,
+    );
 
-    const bool shouldResetForTesting = kDebugMode && true;
+    if (kDebugMode) {
+      await storage.debugPrintAll();
+      await prefs.debugPrintAll();
+    }
 
-    if (shouldResetForTesting) {
-      // debugPrint('[StorageInitTask] 🧹 Rozpoczęcie czyszczenia stanu aplikacji do zera...');
+    if (!shouldResetForDevelopment) {
+      return null;
+    }
 
-      try {
-        // await storage.clearAll();
-        // await prefs.clearAll();
-
-        // await database.clearSignalStore();
-        // await database.clearDatabase();
-
-        // await database.close();
-        
-        // debugPrint('[StorageInitTask] ✅ Aplikacja wyczyszczona pomyślnie. Stan początkowy gotowy.');
-      } catch (e, st) {
-        debugPrint('[StorageInitTask] ❌ Błąd podczas czyszczenia storage/bazy: $e\n$st');
+    try {
+      if (database != null) {
+        try {
+          await database!.close();
+        } catch (_) {}
       }
 
-      // if (kDebugMode) {
-      //   await storage.debugPrintAll();
-      //   await prefs.debugPrintAll();
-      // }
+      await deleteLocalDatabaseFiles();
+      await storage.clearAll();
+      await prefs.clearAll();
+
+      debugPrint('[StorageInitTask] ✅ Local DB reset completed.');
+      return null;
+    } catch (e, st) {
+      debugPrint('[StorageInitTask] ❌ Reset failed: $e\n$st');
+      return const AppInitStatus.blocked(reason: 'storage_reset_failed');
     }
-    return null;
   }
 }
 

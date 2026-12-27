@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obywatel_plus/core/crypto/drift_signal_protocol_store.dart';
+import 'package:obywatel_plus/core/crypto/symmetric_crypto.dart';
 import 'package:obywatel_plus/core/database/database.dart';
 import 'package:obywatel_plus/core/logger/app_logger.dart';
 import 'package:obywatel_plus/core/network/clients/api_client.dart';
@@ -15,16 +16,15 @@ import 'package:obywatel_plus/core/storage/secure_storage_provider.dart';
 import 'package:obywatel_plus/core/utils/device_info_service.dart';
 import 'package:obywatel_plus/features/communication/application/chat_sync_service.dart';
 import 'package:obywatel_plus/features/communication/application/e2ee_crypto_service.dart';
-import 'package:obywatel_plus/features/communication/application/messaging_activation_controller.dart';
+import 'package:obywatel_plus/features/communication/application/outbox/outbox_processor.dart';
 import 'package:obywatel_plus/features/communication/application/sync_status.dart';
 import 'package:obywatel_plus/features/communication/data/datasources/chats_api_client.dart';
-import 'package:obywatel_plus/features/communication/data/datasources/chats_ws_client.dart';
 import 'package:obywatel_plus/features/communication/data/dtos/conversation_dto.dart';
-import 'package:obywatel_plus/features/communication/data/dtos/messaging_activation_dto.dart';
 import 'package:obywatel_plus/features/communication/data/repositories/chats_repository_impl.dart';
 import 'package:obywatel_plus/features/communication/data/repositories/chats_repository_utils.dart';
 import 'package:obywatel_plus/features/communication/domain/chats/conversation.dart';
 import 'package:obywatel_plus/features/communication/domain/chats/message.dart';
+import 'package:obywatel_plus/features/communication/domain/models/messaging_activation_state.dart';
 
 class TestChatApiClient extends ChatsApiClient {
   TestChatApiClient({required ApiClient client}) : super(client);
@@ -48,6 +48,7 @@ class TestChatRepository extends ChatsRepositoryImpl {
     required AppLogger logger,
     required DeviceInfoService deviceInfoService,
     required E2eeCryptoService cryptoService,
+    required SymmetricCrypto symmetricCrypto,
     required SecureStorageService secureStorage,
     this.pendingMessagesFactory,
   }) : super(
@@ -57,6 +58,7 @@ class TestChatRepository extends ChatsRepositoryImpl {
          'user-1',
          deviceInfoService,
          cryptoService,
+         symmetricCrypto,
          secureStorage,
        );
 
@@ -171,6 +173,7 @@ void main() {
           DeviceInfoService(logger),
           DriftSignalProtocolStore(db, logger: logger),
         ),
+        SymmetricCrypto(logger),
         secureStorage,
       );
 
@@ -229,6 +232,7 @@ void main() {
           DeviceInfoService(logger),
           DriftSignalProtocolStore(db, logger: logger),
         ),
+        SymmetricCrypto(logger),
         secureStorage,
       );
 
@@ -290,6 +294,7 @@ void main() {
           DeviceInfoService(logger),
           DriftSignalProtocolStore(db, logger: logger),
         ),
+        SymmetricCrypto(logger),
         secureStorage,
       );
 
@@ -371,116 +376,55 @@ void main() {
   });
 
   group('MessagingActivationState.copyWith', () {
-    test(
-      'copyWith keeps previous values unless a value is explicitly provided',
-      () {
-        const initial = MessagingActivationState(
-          status: null,
-          terms: null,
-          errorMessage: 'old error',
-        );
-
-        final updated = initial.copyWith();
-
-        expect(updated.status, isNull);
-        expect(updated.terms, isNull);
-        expect(updated.errorMessage, 'old error');
-      },
-    );
-
-    test('copyWith updates values when new ones are provided', () {
+    test('keeps previous values unless an explicit override is provided', () {
       const initial = MessagingActivationState(
-        status: null,
-        terms: null,
-        errorMessage: null,
+        status: 'active',
+        consentAccepted: true,
+        hasLocalActivation: true,
+        keyRegistrationStatus: 'completed',
+        errorMessage: 'old error',
+      );
+
+      final updated = initial.copyWith();
+
+      expect(updated.status, 'active');
+      expect(updated.hasLocalActivation, isTrue);
+      expect(updated.errorMessage, 'old error');
+    });
+
+    test('updates values when new values are provided', () {
+      const initial = MessagingActivationState(
+        status: 'not_started',
+        consentAccepted: false,
+        hasLocalActivation: false,
       );
 
       final updated = initial.copyWith(
-        status: MessagingActivationDto(
-          userId: 'user-1',
-          status: 'active',
-          consentAccepted: true,
-          termsVersion: '1',
-          currentTermsVersion: '1',
-          requiresTermsAcceptance: false,
-          deviceId: 'device-1',
-          activatedAt: DateTime.utc(2026, 10, 14),
-          createdAt: DateTime.utc(2026, 10, 14),
-          updatedAt: DateTime.utc(2026, 10, 14),
-        ),
-        terms: MessagingTermsDto(
-          version: '1',
-          text: 'body',
-          publishedAt: DateTime.utc(2026, 10, 14),
-        ),
+        status: 'active',
+        consentAccepted: true,
+        hasLocalActivation: true,
+        keyRegistrationStatus: 'required',
       );
 
-      expect(updated.status, isNotNull);
-      expect(updated.status!.status, 'active');
-      expect(updated.terms, isNotNull);
-      expect(updated.errorMessage, isNull);
+      expect(updated.status, 'active');
+      expect(updated.consentAccepted, isTrue);
+      expect(updated.hasLocalActivation, isTrue);
+      expect(updated.keyRegistrationStatus, 'required');
     });
 
-    test('explicit null clears status, terms and errorMessage', () {
-      final initial = MessagingActivationState(
-        status: MessagingActivationDto(
-          userId: 'user-1',
-          status: 'active',
-          consentAccepted: true,
-          termsVersion: '1',
-          currentTermsVersion: '1',
-          requiresTermsAcceptance: false,
-          deviceId: 'device-1',
-          activatedAt: DateTime.utc(2026, 10, 14),
-          createdAt: DateTime.utc(2026, 10, 14),
-          updatedAt: DateTime.utc(2026, 10, 14),
-        ),
-        terms: MessagingTermsDto(
-          version: '1',
-          text: 'body',
-          publishedAt: DateTime.utc(2026, 10, 14),
-        ),
+    test('explicit null clears errorMessage without touching activation state', () {
+      const initial = MessagingActivationState(
+        status: 'active',
+        consentAccepted: true,
+        hasLocalActivation: true,
         errorMessage: 'temporary error',
       );
 
-      final cleared = initial.copyWith(
-        status: null,
-        terms: null,
-        errorMessage: null,
-      );
+      final cleared = initial.copyWith(errorMessage: null);
 
-      expect(cleared.status, isNull);
-      expect(cleared.terms, isNull);
+      expect(cleared.status, 'active');
+      expect(cleared.consentAccepted, isTrue);
       expect(cleared.errorMessage, isNull);
-    });
-
-    test('clearing errorMessage does not touch the other fields', () {
-      final initial = MessagingActivationState(
-        status: MessagingActivationDto(
-          userId: 'user-1',
-          status: 'active',
-          consentAccepted: true,
-          termsVersion: '1',
-          currentTermsVersion: '1',
-          requiresTermsAcceptance: false,
-          deviceId: 'device-1',
-          activatedAt: DateTime.utc(2026, 10, 14),
-          createdAt: DateTime.utc(2026, 10, 14),
-          updatedAt: DateTime.utc(2026, 10, 14),
-        ),
-        terms: MessagingTermsDto(
-          version: '1',
-          text: 'body',
-          publishedAt: DateTime.utc(2026, 10, 14),
-        ),
-        errorMessage: 'persisted',
-      );
-
-      final updated = initial.copyWith(errorMessage: null);
-
-      expect(updated.status, isNotNull);
-      expect(updated.terms, isNotNull);
-      expect(updated.errorMessage, isNull);
     });
   });
 
@@ -514,6 +458,7 @@ void main() {
           logger: logger,
           deviceInfoService: deviceInfoService,
           cryptoService: cryptoService,
+          symmetricCrypto: SymmetricCrypto(logger),
           secureStorage: secureStorage,
           pendingMessagesFactory: () async {
             await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -524,14 +469,16 @@ void main() {
         final statuses = <SyncStatus>[];
         final service = ChatSyncService(
           chatsApiClient,
-          ChatsWsClient(
-            AppWebSocketClient(logger: logger),
-            logger,
-            deviceInfoService,
-          ),
+          AppWebSocketClient(logger: logger),
           repository,
           logger,
           statuses.add,
+          outboxProcessor: OutboxProcessor(
+            repository,
+            chatsApiClient,
+            logger,
+            deviceInfoService,
+          ),
         );
 
         final future = service.syncPendingData();
@@ -573,6 +520,7 @@ void main() {
         logger: logger,
         deviceInfoService: deviceInfoService,
         cryptoService: cryptoService,
+        symmetricCrypto: SymmetricCrypto(logger),
         secureStorage: secureStorage,
       );
       repository.pendingMessagesFactory = () async {
@@ -582,14 +530,16 @@ void main() {
       final statuses = <SyncStatus>[];
       final service = ChatSyncService(
         chatsApiClient,
-        ChatsWsClient(
-          AppWebSocketClient(logger: logger),
-          logger,
-          deviceInfoService,
-        ),
+        AppWebSocketClient(logger: logger),
         repository,
         logger,
         statuses.add,
+        outboxProcessor: OutboxProcessor(
+          repository,
+          chatsApiClient,
+          logger,
+          deviceInfoService,
+        ),
       );
 
       await service.syncPendingData();
@@ -627,6 +577,7 @@ void main() {
           logger: logger,
           deviceInfoService: deviceInfoService,
           cryptoService: cryptoService,
+          symmetricCrypto: SymmetricCrypto(logger),
           secureStorage: secureStorage,
           pendingMessagesFactory: () async => <Message>[
             _makeMessage(
@@ -673,14 +624,16 @@ void main() {
 
         final service = ChatSyncService(
           chatsApiClient,
-          ChatsWsClient(
-            AppWebSocketClient(logger: logger),
-            logger,
-            deviceInfoService,
-          ),
+          AppWebSocketClient(logger: logger),
           repository,
           logger,
           (_) {},
+          outboxProcessor: OutboxProcessor(
+            repository,
+            chatsApiClient,
+            logger,
+            deviceInfoService,
+          ),
         );
 
         await service.syncPendingData();
@@ -722,6 +675,7 @@ void main() {
         'user-1',
         deviceInfoService,
         cryptoService,
+        SymmetricCrypto(logger),
         secureStorage,
       );
 
@@ -757,14 +711,16 @@ void main() {
 
       final service = ChatSyncService(
         chatsApiClient,
-        ChatsWsClient(
-          AppWebSocketClient(logger: logger),
-          logger,
-          deviceInfoService,
-        ),
+        AppWebSocketClient(logger: logger),
         repository,
         logger,
         (_) {},
+        outboxProcessor: OutboxProcessor(
+          repository,
+          chatsApiClient,
+          logger,
+          deviceInfoService,
+        ),
       );
 
       await service.syncPendingData();
@@ -809,6 +765,7 @@ void main() {
           'user-1',
           deviceInfoService,
           cryptoService,
+          SymmetricCrypto(logger),
           secureStorage,
         );
 

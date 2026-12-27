@@ -28,6 +28,29 @@ class EncryptionFailureException implements Exception {
   String toString() => 'EncryptionFailureException: $message';
 }
 
+class SignalDeviceMappingException implements Exception {
+  final String message;
+
+  const SignalDeviceMappingException(this.message);
+
+  @override
+  String toString() => 'SignalDeviceMappingException: $message';
+}
+
+class SignalDeviceMappingConflictException
+    extends SignalDeviceMappingException {
+  const SignalDeviceMappingConflictException(super.message);
+}
+
+class SignalSessionNotFoundException implements Exception {
+  final String message;
+
+  const SignalSessionNotFoundException(this.message);
+
+  @override
+  String toString() => 'SignalSessionNotFoundException: $message';
+}
+
 class E2eeCryptoService {
   E2eeCryptoService(
     this._secureStorage,
@@ -62,11 +85,200 @@ class E2eeCryptoService {
   final DriftSignalProtocolStore _signalStore;
 
   static const String _sessionKeyPrefix = 'e2ee_session_key_';
+  static const String _signalDeviceMappingStorageKey =
+      'e2ee_signal_device_mapping';
   bool _deviceIdentityRegistered = false;
   Future<void>? _deviceIdentityRegistrationTask;
+  Future<void>? _signalDeviceMappingWriteLock;
 
   static String _signalAddressName(SignalProtocolAddress address) =>
       '${address.getName()}@${address.getDeviceId()}';
+
+  static Map<String, Map<String, int>> setSignalDeviceMapping({
+    required String senderUserId,
+    required String appDeviceId,
+    required int signalDeviceId,
+    Map<String, Map<String, int>>? existingMappings,
+  }) {
+    final normalizedUserId = senderUserId.trim();
+    if (normalizedUserId.isEmpty) {
+      throw const FormatException(
+        'A Signal sender user id is required when setting a device mapping.',
+      );
+    }
+
+    final normalizedAppDeviceId = requireAppDeviceUuid(
+      appDeviceId,
+      context: 'app_device_id',
+    );
+    final resolvedSignalDeviceId = resolveSignalDeviceId(
+      signalDeviceId.toString(),
+    );
+
+    final normalizedMappings = <String, Map<String, int>>{
+      for (final entry in (existingMappings ?? const {}).entries)
+        entry.key: Map<String, int>.from(entry.value),
+    };
+    final userMappings = Map<String, int>.from(
+      normalizedMappings[normalizedUserId] ?? const <String, int>{},
+    );
+
+    final existingSignalDeviceId = userMappings[normalizedAppDeviceId];
+    if (existingSignalDeviceId != null &&
+        existingSignalDeviceId != resolvedSignalDeviceId) {
+      throw SignalDeviceMappingConflictException(
+        'Conflicting Signal device mapping for appDeviceId=$normalizedAppDeviceId on user $normalizedUserId: $existingSignalDeviceId vs $resolvedSignalDeviceId.',
+      );
+    }
+
+    userMappings[normalizedAppDeviceId] = resolvedSignalDeviceId;
+    normalizedMappings[normalizedUserId] = userMappings;
+    return normalizedMappings;
+  }
+
+  static int resolveInboundSignalDeviceId({
+    required String senderUserId,
+    required String senderDeviceId,
+    required Map<String, Map<String, int>> mappedSignalDeviceIds,
+  }) {
+    final normalizedUserId = senderUserId.trim();
+    final trimmedSenderDeviceId = senderDeviceId.trim();
+
+    if (normalizedUserId.isEmpty) {
+      throw const FormatException(
+        'Inbound sender user id is missing; a valid Signal user id is required.',
+      );
+    }
+    if (trimmedSenderDeviceId.isEmpty) {
+      throw const FormatException(
+        'Inbound senderDeviceId is empty; it must be the appDeviceId UUID for this message.',
+      );
+    }
+
+    if (int.tryParse(trimmedSenderDeviceId) != null) {
+      throw const FormatException(
+        'Inbound senderDeviceId is numeric but the app contract uses appDeviceId UUID for message metadata. Numeric Signal device ids must come from a verified backend mapping, not implicit parsing.',
+      );
+    }
+
+    if (!Uuid.isValidUUID(fromString: trimmedSenderDeviceId)) {
+      throw const FormatException(
+        'Inbound senderDeviceId is not a valid appDeviceId UUID. Signal device ids are not inferred from arbitrary message metadata.',
+      );
+    }
+
+    final userMappings =
+        mappedSignalDeviceIds[normalizedUserId] ?? const <String, int>{};
+    final mappedDeviceId = userMappings[trimmedSenderDeviceId];
+    if (mappedDeviceId == null) {
+      throw SignalDeviceMappingException(
+        'No explicit appDeviceId -> signalDeviceId mapping exists for user $normalizedUserId and appDeviceId $trimmedSenderDeviceId.',
+      );
+    }
+
+    return resolveSignalDeviceId(mappedDeviceId.toString());
+  }
+
+  Future<Map<String, Map<String, int>>> _loadSignalDeviceMappings() async {
+    final rawValue = await _secureStorage.read(
+      key: _signalDeviceMappingStorageKey,
+    );
+    if (rawValue == null || rawValue.trim().isEmpty) {
+      return const <String, Map<String, int>>{};
+    }
+
+    try {
+      final decodedValue = jsonDecode(rawValue);
+      if (decodedValue is! Map) {
+        throw const FormatException(
+          'Persisted Signal device mappings must be stored as a JSON object.',
+        );
+      }
+
+      final source = Map<String, dynamic>.from(decodedValue);
+      final resolved = <String, Map<String, int>>{};
+      for (final entry in source.entries) {
+        final userId = entry.key.trim();
+        final userMappings = entry.value;
+        if (userId.isEmpty || userMappings is! Map) {
+          throw const FormatException(
+            'Persisted Signal device mappings contain invalid user entries.',
+          );
+        }
+
+        final explicitMappings = <String, int>{};
+        for (final mappingEntry in Map<String, dynamic>.from(
+          userMappings,
+        ).entries) {
+          final appDeviceId = mappingEntry.key.trim();
+          final signalDeviceId = mappingEntry.value;
+          if (appDeviceId.isEmpty ||
+              !Uuid.isValidUUID(fromString: appDeviceId) ||
+              signalDeviceId == null) {
+            throw const FormatException(
+              'Persisted Signal device mappings contain invalid app-device entries.',
+            );
+          }
+
+          final parsedDeviceId = int.tryParse(signalDeviceId.toString());
+          if (parsedDeviceId == null || parsedDeviceId <= 0) {
+            throw const FormatException(
+              'Persisted Signal device mappings contain non-positive Signal device ids.',
+            );
+          }
+
+          explicitMappings[appDeviceId] = parsedDeviceId;
+        }
+
+        resolved[userId] = explicitMappings;
+      }
+      return resolved;
+    } catch (error) {
+      throw FormatException(
+        'Stored Signal device mappings are corrupt or invalid: ${error.toString()}',
+      );
+    }
+  }
+
+  Future<void> _persistSignalDeviceMappingWithLock({
+    required String senderUserId,
+    required String appDeviceId,
+    required int signalDeviceId,
+  }) async {
+    final persistedMappings = await _loadSignalDeviceMappings();
+    final nextMappings = setSignalDeviceMapping(
+      senderUserId: senderUserId,
+      appDeviceId: appDeviceId,
+      signalDeviceId: signalDeviceId,
+      existingMappings: persistedMappings,
+    );
+    await _secureStorage.write(
+      key: _signalDeviceMappingStorageKey,
+      value: jsonEncode(nextMappings),
+    );
+  }
+
+  Future<void> persistSignalDeviceMapping({
+    required String senderUserId,
+    required String appDeviceId,
+    required int signalDeviceId,
+  }) async {
+    if (_signalDeviceMappingWriteLock != null) {
+      await _signalDeviceMappingWriteLock;
+      return;
+    }
+
+    _signalDeviceMappingWriteLock = _persistSignalDeviceMappingWithLock(
+      senderUserId: senderUserId,
+      appDeviceId: appDeviceId,
+      signalDeviceId: signalDeviceId,
+    );
+    try {
+      await _signalDeviceMappingWriteLock;
+    } finally {
+      _signalDeviceMappingWriteLock = null;
+    }
+  }
 
   Future<PreKeyBundle> fetchRemotePreKeyBundle(
     String remoteUserId, {
@@ -87,7 +299,17 @@ class E2eeCryptoService {
       }
 
       final map = Map<String, dynamic>.from(payload);
-      return fromPreKeyBundleJson(map);
+      final bundle = fromPreKeyBundleJson(map);
+      final trustedAppDeviceId = (map['appDeviceId'] ?? '').toString().trim();
+      if (trustedAppDeviceId.isNotEmpty &&
+          Uuid.isValidUUID(fromString: trustedAppDeviceId)) {
+        await persistSignalDeviceMapping(
+          senderUserId: remoteUserId,
+          appDeviceId: trustedAppDeviceId,
+          signalDeviceId: bundle.getDeviceId(),
+        );
+      }
+      return bundle;
     } catch (error, stackTrace) {
       _logger.e(
         '[E2EE_TRACE] operation_id=$effectiveOperationId stage=prekey_bundle_fetch_error event=error remote_user_id=$remoteUserId error_type=${error.runtimeType} error_message=${error.toString()}',
@@ -205,7 +427,7 @@ class E2eeCryptoService {
     return hasSignedPreKey && hasOneTimePreKeys;
   }
 
-  Future<DeviceKeyBundle> ensureDeviceIdentityBundle() async {
+  Future<LocalDeviceKeyBundle> _ensureLocalDeviceIdentityBundle() async {
     final deviceId = await _deviceInfoService.getOrCreateDeviceId();
     final registrationId = await _signalStore.getLocalRegistrationId();
     final identityKeyPair = await _signalStore.getIdentityKeyPair();
@@ -223,7 +445,7 @@ class E2eeCryptoService {
         }),
       );
 
-      return DeviceKeyBundle(
+      return LocalDeviceKeyBundle(
         deviceId: deviceId,
         registrationId: registrationId,
         publicKey: base64Encode(identityKeyPair.getPublicKey().serialize()),
@@ -253,7 +475,7 @@ class E2eeCryptoService {
         )
         .toList();
 
-    return DeviceKeyBundle(
+    return LocalDeviceKeyBundle(
       deviceId: deviceId,
       registrationId: registrationId,
       publicKey: base64Encode(identityKeyPair.getPublicKey().serialize()),
@@ -265,6 +487,11 @@ class E2eeCryptoService {
       signedPreKeyId: signedPreKey.id,
       oneTimePreKeys: oneTimePreKeyRegistrations,
     );
+  }
+
+  Future<DeviceKeyBundle> ensureDeviceIdentityBundle() async {
+    final localBundle = await _ensureLocalDeviceIdentityBundle();
+    return localBundle.toRegistrationBundle();
   }
 
   Future<void> registerDeviceIdentity() async {
@@ -286,7 +513,8 @@ class E2eeCryptoService {
         final persistedMarker = await _secureStorage.read(
           key: 'e2ee_device_registration_marker',
         );
-        final bundle = await ensureDeviceIdentityBundle();
+        final localBundle = await _ensureLocalDeviceIdentityBundle();
+        final bundle = localBundle.toRegistrationBundle();
         final marker = {
           'deviceId': bundle.deviceId,
           'registrationId': bundle.registrationId,
@@ -307,22 +535,16 @@ class E2eeCryptoService {
           );
         }
 
-        final payload = {
-          'deviceId': bundle.deviceId,
-          'registrationId': bundle.registrationId,
-          'identityPublicKey': bundle.publicKey,
-          'publicKey': bundle.publicKey,
-          'signedPreKey': bundle.signedPreKey,
-          'signedPreKeySig': bundle.signedPreKeySignature,
-          'signedPreKeyId': bundle.signedPreKeyId,
-          'oneTimePreKeys': bundle.oneTimePreKeys
-              .map((preKey) => preKey.toJson())
-              .toList(),
+        final payload = bundle.toRegistrationPayload();
+        final transportKeys = <String>{
+          'privateKey',
+          'privateKeyBase64',
+          'private_key',
+          'devicePrivateKey',
+          'device_private_key',
         };
-
-        if (payload.containsKey('private_key') ||
-            payload.containsKey('device_private_key') ||
-            payload.containsValue(bundle.privateKey)) {
+        final hasPrivateMaterial = transportKeys.any(payload.containsKey);
+        if (hasPrivateMaterial) {
           throw StateError(
             'Private E2EE keys must never be sent to the backend',
           );
@@ -492,58 +714,6 @@ class E2eeCryptoService {
     }
   }
 
-  Future<Set<int>> resolveInboundSignalDeviceCandidates({
-    required String senderUserId,
-    required String senderDeviceId,
-    String? operationId,
-  }) async {
-    final effectiveOperationId = operationId ?? const Uuid().v4();
-    final trimmedSenderDeviceId = senderDeviceId.trim();
-    final candidateDeviceIds = <int>{};
-
-    final explicitDeviceId = int.tryParse(trimmedSenderDeviceId);
-    if (explicitDeviceId != null && explicitDeviceId > 0) {
-      candidateDeviceIds.add(explicitDeviceId);
-    }
-
-    final knownDeviceIds = await _signalStore.getSubDeviceSessions(
-      senderUserId,
-    );
-    for (final knownDeviceId in knownDeviceIds) {
-      if (knownDeviceId > 0) {
-        candidateDeviceIds.add(knownDeviceId);
-      }
-    }
-
-    if (candidateDeviceIds.isNotEmpty) {
-      return candidateDeviceIds;
-    }
-
-    if (!Uuid.isValidUUID(fromString: trimmedSenderDeviceId)) {
-      return candidateDeviceIds;
-    }
-
-    try {
-      final remoteBundle = await fetchRemotePreKeyBundle(
-        senderUserId,
-        operationId: effectiveOperationId,
-      );
-      final resolvedDeviceId = remoteBundle.getDeviceId();
-      if (resolvedDeviceId > 0) {
-        candidateDeviceIds.add(resolvedDeviceId);
-      }
-    } catch (error, stackTrace) {
-      _logger.w(
-        '[E2EE_TRACE] operation_id=$effectiveOperationId stage=decrypt_resolve_uuid_bundle event=warning sender_user_id=$senderUserId sender_app_device_id=$trimmedSenderDeviceId error_type=${error.runtimeType} error_message=${error.toString()}',
-        error: error,
-        stackTrace: stackTrace,
-        module: 'E2eeCrypto',
-      );
-    }
-
-    return candidateDeviceIds;
-  }
-
   Future<String> decryptInboundMessage({
     required String senderUserId,
     required String senderDeviceId,
@@ -552,31 +722,21 @@ class E2eeCryptoService {
     String? operationId,
   }) async {
     final effectiveOperationId = operationId ?? const Uuid().v4();
-    final trimmedSenderDeviceId = senderDeviceId.trim();
-    final candidateDeviceIds = await resolveInboundSignalDeviceCandidates(
-      senderUserId: senderUserId,
-      senderDeviceId: senderDeviceId,
-      operationId: effectiveOperationId,
-    );
 
-    if (candidateDeviceIds.isEmpty) {
-      final senderAppDeviceId = requireAppDeviceUuid(
-        trimmedSenderDeviceId,
-        context: 'sender_device_id',
+    Future<String> attemptDecrypt() async {
+      final signalDeviceId = resolveInboundSignalDeviceId(
+        senderUserId: senderUserId,
+        senderDeviceId: senderDeviceId,
+        mappedSignalDeviceIds: await _loadSignalDeviceMappings(),
       );
-      if (Uuid.isValidUUID(fromString: senderAppDeviceId)) {
-        throw FormatException(
-          'Inbound sender app UUID was not resolvable to a numeric Signal device id. The app must use the remote pre-key bundle or saved session mapping before decrypting.',
+      final address = SignalProtocolAddress(senderUserId, signalDeviceId);
+
+      if (!await _signalStore.containsSession(address)) {
+        throw SignalSessionNotFoundException(
+          'No local Signal session exists for sender $senderUserId on device $signalDeviceId. Refusing to use a different session as fallback.',
         );
       }
-      throw const FormatException(
-        'No valid numeric Signal device id was found for this inbound message; local session data is missing or stale',
-      );
-    }
 
-    Object? lastError;
-    for (final candidateDeviceId in candidateDeviceIds) {
-      final address = SignalProtocolAddress(senderUserId, candidateDeviceId);
       try {
         final ciphertextBytes = base64Decode(ciphertextBase64);
         final sessionCipher = SessionCipher.fromStore(_signalStore, address);
@@ -592,23 +752,94 @@ class E2eeCryptoService {
           );
         }
 
-        final decoded = utf8.decode(plaintext);
-        return decoded;
+        try {
+          await persistSignalDeviceMapping(
+            senderUserId: senderUserId,
+            appDeviceId: senderDeviceId,
+            signalDeviceId: signalDeviceId,
+          );
+        } catch (persistError, persistStackTrace) {
+          _logger.w(
+            '[E2EE_TRACE] operation_id=$effectiveOperationId stage=decrypt_mapping_persist_failed event=warning sender_user_id=$senderUserId sender_app_device_id=$senderDeviceId signal_device_id=$signalDeviceId error_type=${persistError.runtimeType}',
+            error: persistError,
+            stackTrace: persistStackTrace,
+            module: 'E2eeCrypto',
+          );
+        }
+
+        return utf8.decode(plaintext);
       } catch (e, st) {
-        lastError = e;
         _logger.w(
-          '[E2EE_TRACE] operation_id=$effectiveOperationId stage=decrypt_candidate_failed event=warning sender_user_id=$senderUserId signal_address=${_signalAddressName(address)} signal_device_id=$candidateDeviceId signal_type=$type error_type=${e.runtimeType} error_message=${e.toString()}',
+          '[E2EE_TRACE] operation_id=$effectiveOperationId stage=decrypt_session_failed event=warning sender_user_id=$senderUserId signal_device_id=${resolveInboundSignalDeviceId(
+            senderUserId: senderUserId,
+            senderDeviceId: senderDeviceId,
+            mappedSignalDeviceIds: await _loadSignalDeviceMappings(),
+          )} signal_type=$type error_type=${e.runtimeType}',
           error: e,
           stackTrace: st,
           module: 'E2eeCrypto',
         );
+        throw EncryptionFailureException(
+          'Nie można odszyfrować wiadomości od użytkownika $senderUserId dla urządzenia ${resolveInboundSignalDeviceId(
+            senderUserId: senderUserId,
+            senderDeviceId: senderDeviceId,
+            mappedSignalDeviceIds: await _loadSignalDeviceMappings(),
+          )}. Nie wolno przełączać się na inną sesję Signal.',
+        );
       }
     }
 
-    final lastErrorMessage = lastError?.toString() ?? 'unknown';
-    throw EncryptionFailureException(
-      'Nie można odszyfrować wiadomości od użytkownika $senderUserId. Nie ma poprawnego numeru Signal device id dla sesji lokalnej i nie wolno zgadywać UUID jako device id. Ostatni błąd: $lastErrorMessage',
-    );
+    try {
+      return await attemptDecrypt();
+    } on SignalDeviceMappingException catch (mappingError, mappingStackTrace) {
+      _logger.w(
+        '[E2EE_TRACE] operation_id=$effectiveOperationId stage=inbound_mapping_missing_retry event=warning sender_user_id=$senderUserId sender_app_device_id=$senderDeviceId error_type=${mappingError.runtimeType}',
+        error: mappingError,
+        stackTrace: mappingStackTrace,
+        module: 'E2eeCrypto',
+      );
+
+      try {
+        await registerDeviceIdentityWithOperation(effectiveOperationId);
+        await ensureSessionForPeer(
+          senderUserId,
+          operationId: effectiveOperationId,
+        );
+        return await attemptDecrypt();
+      } catch (bootstrapError, bootstrapStackTrace) {
+        _logger.w(
+          '[E2EE_TRACE] operation_id=$effectiveOperationId stage=inbound_mapping_bootstrap_failed event=warning sender_user_id=$senderUserId sender_app_device_id=$senderDeviceId error_type=${bootstrapError.runtimeType}',
+          error: bootstrapError,
+          stackTrace: bootstrapStackTrace,
+          module: 'E2eeCrypto',
+        );
+        rethrow;
+      }
+    } on SignalSessionNotFoundException catch (sessionError, sessionStackTrace) {
+      _logger.w(
+        '[E2EE_TRACE] operation_id=$effectiveOperationId stage=inbound_session_missing_retry event=warning sender_user_id=$senderUserId sender_app_device_id=$senderDeviceId error_type=${sessionError.runtimeType}',
+        error: sessionError,
+        stackTrace: sessionStackTrace,
+        module: 'E2eeCrypto',
+      );
+
+      try {
+        await registerDeviceIdentityWithOperation(effectiveOperationId);
+        await ensureSessionForPeer(
+          senderUserId,
+          operationId: effectiveOperationId,
+        );
+        return await attemptDecrypt();
+      } catch (bootstrapError, bootstrapStackTrace) {
+        _logger.w(
+          '[E2EE_TRACE] operation_id=$effectiveOperationId stage=inbound_session_bootstrap_failed event=warning sender_user_id=$senderUserId sender_app_device_id=$senderDeviceId error_type=${bootstrapError.runtimeType}',
+          error: bootstrapError,
+          stackTrace: bootstrapStackTrace,
+          module: 'E2eeCrypto',
+        );
+        rethrow;
+      }
+    }
   }
 
   Future<EncryptedData> encryptMessage(
